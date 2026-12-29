@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -149,6 +150,187 @@ func TestRecord_ScrapeBackends_InitialRun(t *testing.T) {
 	if calls := atomic.LoadInt32(&backend.calls); calls != 1 {
 		t.Errorf("expected 1 initial healthcheck at t=0, got %d", calls)
 	}
+}
+
+func TestRecord_ScrapeBackends_ConcurrentUpdate(t *testing.T) {
+	backend := &callCounter{}
+	rec := &Record{
+		Fqdn:           testFqdn,
+		ScrapeInterval: "1h",
+		ScrapeRetries:  1,
+		ScrapeTimeout:  "1s",
+		Backends:       []BackendInterface{backend},
+		ticker:         time.NewTicker(time.Hour),
+	}
+	defer rec.ticker.Stop()
+
+	// Matching addresses keep the same backend across updates.
+	// updateRecord assigns Discovery even when it is nil.
+	cfg1 := &Record{
+		Fqdn:           testFqdn,
+		ScrapeInterval: "1h",
+		ScrapeRetries:  1,
+		ScrapeTimeout:  "1s",
+		Backends:       []BackendInterface{&callCounter{}},
+	}
+	cfg2 := &Record{
+		Fqdn:           testFqdn,
+		ScrapeInterval: "2h",
+		ScrapeRetries:  2,
+		ScrapeTimeout:  "2s",
+		Backends:       []BackendInterface{&callCounter{}},
+	}
+
+	const iterations = 100
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < iterations; i++ {
+			if i%2 == 0 {
+				rec.updateRecord(cfg1)
+			} else {
+				rec.updateRecord(cfg2)
+			}
+		}
+	}()
+
+	g := &GSLB{}
+	scrapeInterval := time.Hour
+	for i := 0; i < iterations; i++ {
+		rec.performScrapeIteration(context.Background(), g, &scrapeInterval)
+	}
+	<-done
+
+	rec.performScrapeIteration(context.Background(), g, &scrapeInterval)
+
+	assert.Equal(t, 2*time.Hour, scrapeInterval)
+	assert.Equal(t, int32(iterations+1), atomic.LoadInt32(&backend.calls))
+	assert.Equal(t, 2*time.Hour, rec.GetScrapeInterval())
+	assert.Equal(t, 2, rec.ScrapeRetries)
+	assert.Equal(t, 2*time.Second, rec.GetScrapeTimeout())
+}
+
+func TestRecord_UpdateRecord_BeforeTickerInitialization(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := &GSLB{}
+		backend := &callCounter{}
+		rec := &Record{
+			Fqdn:           testFqdn,
+			ScrapeInterval: "10s",
+			ScrapeRetries:  1,
+			ScrapeTimeout:  "1s",
+			Backends:       []BackendInterface{backend},
+		}
+
+		newRec := &Record{
+			Fqdn:           testFqdn,
+			ScrapeInterval: "2s",
+			ScrapeRetries:  2,
+			ScrapeTimeout:  "2s",
+			Backends:       []BackendInterface{&callCounter{}},
+		}
+		rec.updateRecord(newRec)
+
+		assert.Nil(t, rec.ticker)
+		assert.Equal(t, 2*time.Second, rec.GetScrapeInterval())
+		assert.Equal(t, 2, rec.ScrapeRetries)
+		assert.Equal(t, 2*time.Second, rec.GetScrapeTimeout())
+
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			rec.scrapeBackends(ctx, g)
+		}()
+		defer func() {
+			cancel()
+			<-done
+		}()
+
+		// Initial scrape runs immediately at t=0.
+		synctest.Wait()
+		assert.Equal(t, int32(1), atomic.LoadInt32(&backend.calls))
+
+		// Next scrape uses the updated 2s interval rather than the initial 10s.
+		time.Sleep(2*time.Second - time.Nanosecond)
+		synctest.Wait()
+		assert.Equal(t, int32(1), atomic.LoadInt32(&backend.calls))
+
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		assert.Equal(t, int32(2), atomic.LoadInt32(&backend.calls))
+	})
+}
+
+func TestRecord_ScrapeBackends_ConcurrentStartupUpdate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := &GSLB{}
+		backend := &callCounter{}
+		rec := &Record{
+			Fqdn:           testFqdn,
+			ScrapeInterval: "10s",
+			ScrapeRetries:  1,
+			ScrapeTimeout:  "1s",
+			Backends:       []BackendInterface{backend},
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		scraperDone := make(chan struct{})
+		go func() {
+			defer close(scraperDone)
+			rec.scrapeBackends(ctx, g)
+		}()
+		defer func() {
+			cancel()
+			<-scraperDone
+		}()
+
+		updateDone := make(chan struct{})
+		go func() {
+			defer close(updateDone)
+			for _, interval := range []string{"5s", "3s", "2s"} {
+				rec.updateRecord(&Record{
+					Fqdn:           testFqdn,
+					ScrapeInterval: interval,
+					ScrapeRetries:  1,
+					ScrapeTimeout:  "1s",
+					Backends:       []BackendInterface{&callCounter{}},
+				})
+			}
+		}()
+
+		// Initial scrape runs immediately at t=0.
+		<-updateDone
+		synctest.Wait()
+		assert.Equal(t, int32(1), atomic.LoadInt32(&backend.calls))
+
+		// Verify the final 2s interval from concurrent startup updates is active.
+		time.Sleep(2*time.Second - time.Nanosecond)
+		synctest.Wait()
+		assert.Equal(t, int32(1), atomic.LoadInt32(&backend.calls))
+
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		assert.Equal(t, int32(2), atomic.LoadInt32(&backend.calls))
+
+		// Verify subsequent reload updates the running ticker to 4s.
+		newRec := &Record{
+			Fqdn:           testFqdn,
+			ScrapeInterval: "4s",
+			ScrapeRetries:  1,
+			ScrapeTimeout:  "1s",
+			Backends:       []BackendInterface{&callCounter{}},
+		}
+		rec.updateRecord(newRec)
+
+		time.Sleep(4*time.Second - time.Nanosecond)
+		synctest.Wait()
+		assert.Equal(t, int32(2), atomic.LoadInt32(&backend.calls))
+
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		assert.Equal(t, int32(3), atomic.LoadInt32(&backend.calls))
+	})
 }
 
 type callCounter struct {
