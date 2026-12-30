@@ -90,6 +90,32 @@ func TestGSLB_PickBackendWithFailover_MultipleSamePriority(t *testing.T) {
 	assert.Contains(t, ipAddresses, "192.168.1.2")
 }
 
+func TestGSLB_PickBackendWithFailover_NegativePriority(t *testing.T) {
+	// Two healthy backends with the lower priority -1 win over priority 0
+	backendHealthy1 := &MockBackend{Backend: &Backend{Address: "192.168.1.1", Enable: true, Priority: 0}}
+	backendHealthy2 := &MockBackend{Backend: &Backend{Address: "192.168.1.2", Enable: true, Priority: -1}}
+	backendHealthy3 := &MockBackend{Backend: &Backend{Address: "192.168.1.3", Enable: true, Priority: -1}}
+
+	backendHealthy1.On("IsHealthy").Return(true)
+	backendHealthy2.On("IsHealthy").Return(true)
+	backendHealthy3.On("IsHealthy").Return(true)
+
+	record := &Record{
+		Fqdn:     "example.com.",
+		Mode:     "failover",
+		Backends: []BackendInterface{backendHealthy1, backendHealthy2, backendHealthy3},
+	}
+
+	g := &GSLB{}
+
+	ipAddresses, err := g.pickBackendWithFailover(record, dns.TypeA)
+
+	assert.NoError(t, err, "Expected pickBackendWithFailover to succeed")
+	assert.Len(t, ipAddresses, 2, "Expected two healthy backends of the lowest priority -1 to be returned")
+	assert.Contains(t, ipAddresses, "192.168.1.2")
+	assert.Contains(t, ipAddresses, "192.168.1.3")
+}
+
 func TestGSLB_PickBackendWithRoundRobin_IPv4(t *testing.T) {
 	// Create mock backends with IPv4 addresses
 	backend1 := &MockBackend{Backend: &Backend{Address: "192.168.1.1", Enable: true}}
@@ -1001,6 +1027,25 @@ func TestGSLB_PickBackendWithFailoverFromSubset(t *testing.T) {
 	b1_unhealthy.On("IsHealthy").Return(false)
 	_, err = g.pickBackendWithFailoverFromSubset([]BackendInterface{b1_unhealthy}, dns.TypeA, "test.local.")
 	assert.Error(t, err)
+}
+
+func TestGSLB_PickBackendWithFailoverFromSubset_NegativePriority(t *testing.T) {
+	g := &GSLB{}
+	b1 := &MockBackend{Backend: &Backend{Address: "10.0.0.1", Enable: true, Priority: 0}}
+	b2 := &MockBackend{Backend: &Backend{Address: "10.0.0.2", Enable: true, Priority: -1}}
+	b3 := &MockBackend{Backend: &Backend{Address: "10.0.0.3", Enable: true, Priority: -1}}
+	b1.On("IsHealthy").Return(true)
+	b2.On("IsHealthy").Return(true)
+	b3.On("IsHealthy").Return(true)
+
+	backends := []BackendInterface{b1, b2, b3}
+
+	// Should pick b2 and b3 (the lowest priority -1 among healthy)
+	ips, err := g.pickBackendWithFailoverFromSubset(backends, dns.TypeA, "test.local.")
+	assert.NoError(t, err)
+	assert.Len(t, ips, 2)
+	assert.Contains(t, ips, "10.0.0.2")
+	assert.Contains(t, ips, "10.0.0.3")
 }
 
 func TestGSLB_GeoIPAffinityAndHierarchy(t *testing.T) {

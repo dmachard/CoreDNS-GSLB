@@ -24,13 +24,13 @@ func (g *GSLB) pickBackendWithFailover(record *Record, recordType uint16) ([]str
 		return sortedBackends[i].GetPriority() < sortedBackends[j].GetPriority()
 	})
 
-	minPriority := -1
+	var minPriority int
 	var healthyIPs []string
 	for _, backend := range sortedBackends {
 		if backend.IsHealthy() {
 			ip := backend.GetAddress()
 			if isAddressTypeCompatible(ip, recordType) {
-				if minPriority == -1 {
+				if len(healthyIPs) == 0 {
 					minPriority = backend.GetPriority()
 				}
 				if backend.GetPriority() == minPriority {
@@ -525,13 +525,13 @@ func (g *GSLB) pickBackendWithFailoverFromSubset(backends []BackendInterface, re
 		return sortedBackends[i].GetPriority() < sortedBackends[j].GetPriority()
 	})
 
-	minPriority := -1
+	var minPriority int
 	var healthyIPs []string
 	for _, backend := range sortedBackends {
 		if backend.IsHealthy() && backend.IsEnabled() {
 			ip := backend.GetAddress()
 			if isAddressTypeCompatible(ip, recordType) {
-				if minPriority == -1 {
+				if len(healthyIPs) == 0 {
 					minPriority = backend.GetPriority()
 				}
 				if backend.GetPriority() == minPriority {
