@@ -34,6 +34,7 @@ type Record struct {
 	Discovery      *DiscoveryConfig
 	ALPN           []string
 	ticker         *time.Ticker
+	tickerInterval time.Duration
 	mutex          sync.RWMutex
 	cancelFunc     context.CancelFunc
 }
@@ -115,9 +116,7 @@ func (r *Record) updateRecord(newRecord *Record) {
 	if r.ScrapeInterval != newRecord.ScrapeInterval {
 		log.Debugf("[%s] scrape interval changed from %s to %s", r.Fqdn, r.ScrapeInterval, newRecord.ScrapeInterval)
 		r.ScrapeInterval = newRecord.ScrapeInterval
-		if r.ticker != nil {
-			r.ticker.Reset(r.scrapeIntervalLocked())
-		}
+		r.resetTickerLocked(r.scrapeIntervalLocked())
 	}
 
 	if r.ScrapeRetries != newRecord.ScrapeRetries {
@@ -193,6 +192,17 @@ func (r *Record) scrapeIntervalLocked() time.Duration {
 	return parseDurationWithDefault(r.ScrapeInterval, "10s")
 }
 
+// resetTickerLocked reports whether the scrape ticker was reset.
+// The caller must hold r.mutex for writing.
+func (r *Record) resetTickerLocked(interval time.Duration) bool {
+	if r.ticker == nil || interval <= 0 {
+		return false
+	}
+	r.ticker.Reset(interval)
+	r.tickerInterval = interval
+	return true
+}
+
 // The caller must hold r.mutex for reading or writing.
 func (r *Record) scrapeTimeoutLocked() time.Duration {
 	return parseDurationWithDefault(r.ScrapeTimeout, "5s")
@@ -218,6 +228,7 @@ func (r *Record) scrapeBackends(ctx context.Context, g *GSLB) {
 	// Initialize ticker if it does not exist
 	if r.ticker == nil {
 		r.ticker = time.NewTicker(scrapeInterval)
+		r.tickerInterval = scrapeInterval
 		defer r.ticker.Stop()
 	}
 
@@ -263,7 +274,7 @@ func (r *Record) performScrapeIteration(ctx context.Context, g *GSLB, scrapeInte
 	}
 
 	// Keep the settings snapshot and ticker reset synchronized with updateRecord.
-	r.mutex.RLock()
+	r.mutex.Lock()
 	baseInterval := r.scrapeIntervalLocked()
 	retries := r.ScrapeRetries
 	timeout := r.scrapeTimeoutLocked()
@@ -275,19 +286,20 @@ func (r *Record) performScrapeIteration(ctx context.Context, g *GSLB, scrapeInte
 		newInterval = baseInterval
 	}
 
-	// If the interval changes, reset the ticker
-	if newInterval != *scrapeInterval {
-		*scrapeInterval = newInterval
-		if r.ticker != nil && *scrapeInterval > 0 {
-			r.ticker.Reset(*scrapeInterval)
-		}
+	*scrapeInterval = newInterval
+	// Reload may have reset the ticker without changing the loop's interval.
+	var tickerReset bool
+	if newInterval != r.tickerInterval {
+		tickerReset = r.resetTickerLocked(newInterval)
+	}
+	r.mutex.Unlock()
+	if tickerReset {
 		if shouldSlowDown {
-			log.Infof("[%s] Slow down scrape interval to %s", r.Fqdn, *scrapeInterval)
+			log.Infof("[%s] Slow down scrape interval to %s", r.Fqdn, newInterval)
 		} else {
-			log.Infof("[%s] Resume normal scrape interval to %s", r.Fqdn, *scrapeInterval)
+			log.Infof("[%s] Resume normal scrape interval to %s", r.Fqdn, newInterval)
 		}
 	}
-	r.mutex.RUnlock()
 
 	// Run service discovery if configured
 	if discovery != nil {

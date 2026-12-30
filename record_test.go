@@ -333,6 +333,56 @@ func TestRecord_ScrapeBackends_ConcurrentStartupUpdate(t *testing.T) {
 	})
 }
 
+func TestRecord_ScrapeBackends_IdleIntervalAfterReload(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := &GSLB{
+			ResolutionIdleTimeout:     "1s",
+			HealthcheckIdleMultiplier: 5,
+		}
+		backend := &callCounter{}
+		rec := &Record{
+			Fqdn:           testFqdn,
+			ScrapeInterval: "10s",
+			Backends:       []BackendInterface{backend},
+		}
+		g.updateLastResolutionTime(testFqdn)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			rec.scrapeBackends(ctx, g)
+		}()
+		defer func() {
+			cancel()
+			<-done
+		}()
+		synctest.Wait()
+		assert.Equal(t, int32(1), atomic.LoadInt32(&backend.calls))
+
+		// Idle timeout expired before the next tick; 2s * 5 matches the old 10s interval, though reload resets the ticker to 2s.
+		time.Sleep(2 * time.Second)
+		rec.updateRecord(&Record{
+			Fqdn:           testFqdn,
+			ScrapeInterval: "2s",
+			Backends:       []BackendInterface{backend},
+		})
+		synctest.Wait()
+
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		assert.Equal(t, int32(2), atomic.LoadInt32(&backend.calls))
+
+		time.Sleep(10*time.Second - time.Nanosecond)
+		synctest.Wait()
+		assert.Equal(t, int32(2), atomic.LoadInt32(&backend.calls), "unexpected extra scrape after reload")
+
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		assert.Equal(t, int32(3), atomic.LoadInt32(&backend.calls))
+	})
+}
+
 type callCounter struct {
 	Backend
 	calls int32 // use atomic for thread safety
