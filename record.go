@@ -115,7 +115,9 @@ func (r *Record) updateRecord(newRecord *Record) {
 	if r.ScrapeInterval != newRecord.ScrapeInterval {
 		log.Debugf("[%s] scrape interval changed from %s to %s", r.Fqdn, r.ScrapeInterval, newRecord.ScrapeInterval)
 		r.ScrapeInterval = newRecord.ScrapeInterval
-		r.ticker.Reset(r.GetScrapeInterval())
+		if r.ticker != nil {
+			r.ticker.Reset(r.scrapeIntervalLocked())
+		}
 	}
 
 	if r.ScrapeRetries != newRecord.ScrapeRetries {
@@ -162,7 +164,7 @@ func (r *Record) updateRecord(newRecord *Record) {
 			log.Debugf("[%s] new backend added %s", r.Fqdn, newBackend.GetAddress())
 			r.Backends = append(r.Backends, newBackend)
 			if newBackend.IsEnabled() {
-				go newBackend.runHealthChecks(r.ScrapeRetries, r.GetScrapeTimeout())
+				go newBackend.runHealthChecks(r.ScrapeRetries, r.scrapeTimeoutLocked())
 			}
 		}
 	}
@@ -186,20 +188,34 @@ func (r *Record) updateRecord(newRecord *Record) {
 	}
 }
 
+// The caller must hold r.mutex for reading or writing.
+func (r *Record) scrapeIntervalLocked() time.Duration {
+	return parseDurationWithDefault(r.ScrapeInterval, "10s")
+}
+
+// The caller must hold r.mutex for reading or writing.
+func (r *Record) scrapeTimeoutLocked() time.Duration {
+	return parseDurationWithDefault(r.ScrapeTimeout, "5s")
+}
+
 // GetScrapeInterval returns the health check interval for HTTPHealthCheck
 func (r *Record) GetScrapeInterval() time.Duration {
-	return parseDurationWithDefault(r.ScrapeInterval, "10s")
+	r.mutex.RLock()
+	defer r.mutex.RUnlock()
+	return r.scrapeIntervalLocked()
 }
 
 // GetScrapeTimeout returns the health check timeout for HTTPHealthCheck
 func (r *Record) GetScrapeTimeout() time.Duration {
-	return parseDurationWithDefault(r.ScrapeTimeout, "5s")
+	r.mutex.RLock()
+	defer r.mutex.RUnlock()
+	return r.scrapeTimeoutLocked()
 }
 
 func (r *Record) scrapeBackends(ctx context.Context, g *GSLB) {
-	log.Debugf("[%s] Scraper loop started with interval %s", r.Fqdn, r.GetScrapeInterval())
+	r.mutex.Lock()
+	scrapeInterval := r.scrapeIntervalLocked()
 	// Initialize ticker if it does not exist
-	scrapeInterval := r.GetScrapeInterval()
 	if r.ticker == nil {
 		r.ticker = time.NewTicker(scrapeInterval)
 		defer r.ticker.Stop()
@@ -209,6 +225,9 @@ func (r *Record) scrapeBackends(ctx context.Context, g *GSLB) {
 	for _, backend := range r.Backends {
 		backend.SetFqdn(r.Fqdn)
 	}
+	r.mutex.Unlock()
+
+	log.Debugf("[%s] Scraper loop started with interval %s", r.Fqdn, scrapeInterval)
 
 	// Initial scrape run on startup (t=0)
 	r.performScrapeIteration(ctx, g, &scrapeInterval)
@@ -238,13 +257,22 @@ func (r *Record) performScrapeIteration(ctx context.Context, g *GSLB, scrapeInte
 		}
 	}
 
-	// Adjust the scraping interval based on activity
-	newInterval := r.GetScrapeInterval()
+	multiplier := 1
 	if shouldSlowDown {
-		newInterval = r.GetScrapeInterval() * time.Duration(g.GetHealthcheckIdleMultiplier())
+		multiplier = g.GetHealthcheckIdleMultiplier()
 	}
+
+	// Keep the settings snapshot and ticker reset synchronized with updateRecord.
+	r.mutex.RLock()
+	baseInterval := r.scrapeIntervalLocked()
+	retries := r.ScrapeRetries
+	timeout := r.scrapeTimeoutLocked()
+	discovery := r.Discovery
+
+	// Adjust the scraping interval based on activity
+	newInterval := baseInterval * time.Duration(multiplier)
 	if newInterval <= 0 {
-		newInterval = r.GetScrapeInterval()
+		newInterval = baseInterval
 	}
 
 	// If the interval changes, reset the ticker
@@ -259,11 +287,12 @@ func (r *Record) performScrapeIteration(ctx context.Context, g *GSLB, scrapeInte
 			log.Infof("[%s] Resume normal scrape interval to %s", r.Fqdn, *scrapeInterval)
 		}
 	}
+	r.mutex.RUnlock()
 
 	// Run service discovery if configured
-	if r.Discovery != nil {
-		log.Debugf("[%s] Fetching endpoints from discovery type: %s", r.Fqdn, r.Discovery.Type)
-		endpoints, err := r.Discovery.FetchEndpoints()
+	if discovery != nil {
+		log.Debugf("[%s] Fetching endpoints from discovery type: %s", r.Fqdn, discovery.Type)
+		endpoints, err := discovery.FetchEndpoints()
 		if err == nil {
 			log.Infof("[%s] Discovered endpoints: %+v", r.Fqdn, endpoints)
 			r.updateBackendsFromDiscovery(endpoints)
@@ -309,7 +338,7 @@ func (r *Record) performScrapeIteration(ctx context.Context, g *GSLB, scrapeInte
 					acquired = true
 				}
 				if acquired {
-					rawAlive := backend.runHealthChecks(r.ScrapeRetries, r.GetScrapeTimeout())
+					rawAlive := backend.runHealthChecks(retries, timeout)
 					_ = g.SetRedisHealth(ctx, r.Zone, r.Fqdn, backend.GetAddress(), rawAlive, 2**scrapeInterval)
 				} else {
 					// read health from Redis
@@ -318,17 +347,17 @@ func (r *Record) performScrapeIteration(ctx context.Context, g *GSLB, scrapeInte
 						backend.ApplyHealthCheckResult(rawAlive)
 					} else {
 						// fallback to local check if Redis is down or key is missing
-						rawAlive := backend.runHealthChecks(r.ScrapeRetries, r.GetScrapeTimeout())
+						rawAlive := backend.runHealthChecks(retries, timeout)
 						_ = g.SetRedisHealth(ctx, r.Zone, r.Fqdn, backend.GetAddress(), rawAlive, 2**scrapeInterval)
 					}
 				}
 			} else {
 				// none mode: check locally, write to Redis
-				rawAlive := backend.runHealthChecks(r.ScrapeRetries, r.GetScrapeTimeout())
+				rawAlive := backend.runHealthChecks(retries, timeout)
 				_ = g.SetRedisHealth(ctx, r.Zone, r.Fqdn, backend.GetAddress(), rawAlive, 2**scrapeInterval)
 			}
 		} else {
-			backend.runHealthChecks(r.ScrapeRetries, r.GetScrapeTimeout())
+			backend.runHealthChecks(retries, timeout)
 		}
 	}
 
