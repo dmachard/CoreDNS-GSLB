@@ -31,22 +31,22 @@ Enable the CoreDNS `ready` and `prometheus` plugins in your `Corefile`:
 
 ## Step 2: Route Health Injection (RHI) Script
 
-A sample script is provided in the repository at [rhi/gslb-health.sh](https://github.com/dmachard/CoreDNS-GSLB/blob/main/rhi/gslb-health.sh). This script queries the Prometheus metrics endpoint for CoreDNS-GSLB and returns `0` (success) if at least one backend is healthy, and `1` if all backends are down.
+A sample script is provided in the repository at [scripts/gslb-health.sh](https://github.com/dmachard/CoreDNS-GSLB/blob/main/scripts/gslb-health.sh). This script queries the Prometheus metrics endpoint for CoreDNS-GSLB and returns `0` (success) if at least one backend is healthy, and `1` if all backends are down.
 
 You can download and make this script executable on your host:
 ```bash
-chmod +x rhi/gslb-health.sh
+chmod +x scripts/gslb-health.sh
 ```
 
 ## Step 3: Configure FRRouting (FRR)
 
-A sample FRRouting configuration is provided in the repository at [rhi/frr.conf](https://github.com/dmachard/CoreDNS-GSLB/blob/main/rhi/frr.conf).
+A sample FRRouting configuration is provided in the repository at [scripts/frr.conf](https://github.com/dmachard/CoreDNS-GSLB/blob/main/scripts/frr.conf).
 
 In this setup:
 
 1. You create a dummy network interface on the host (e.g., `dummy0`).
 2. FRRouting is configured to peer with upstream BGP neighbors and advertise the Anycast IP address prefix (`192.168.100.10/32`) whenever it is present on the dummy interface.
-3. The Route Health Injection script [rhi/gslb-health.sh](https://github.com/dmachard/CoreDNS-GSLB/blob/main/rhi/gslb-health.sh) is run periodically (e.g., via a systemd timer or cron job).
+3. The Route Health Injection script [scripts/gslb-health.sh](https://github.com/dmachard/CoreDNS-GSLB/blob/main/scripts/gslb-health.sh) is run periodically (e.g., via a systemd timer or cron job).
    - If the GSLB is healthy, the script ensures the Anycast IP is assigned to the interface, triggering FRRouting to advertise the prefix to upstream peers.
    - If the GSLB is unhealthy, the script removes the IP from the interface, causing FRRouting to immediately withdraw the prefix.
 
