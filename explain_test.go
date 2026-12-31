@@ -183,3 +183,31 @@ func TestExplain_FallbackPoliciesAndNoData(t *testing.T) {
 		assert.Equal(t, uint8(0), res.Result.ECSScope)
 	})
 }
+
+func TestExplain_FormattedSRVAndHTTPS(t *testing.T) {
+	b1 := &Backend{Address: "10.0.0.1", Port: 443, Priority: 1, Weight: 10, Enable: true, Alive: true}
+	b2 := &Backend{Address: "2001:db8::1", Port: 443, Priority: 1, Weight: 10, Enable: true, Alive: true}
+	rec := &Record{
+		Fqdn:      "svc.example.org.",
+		Mode:      "failover",
+		RecordTTL: 30,
+		ALPN:      []string{"h3", "h2"},
+		Backends:  []BackendInterface{b1, b2},
+	}
+	g := &GSLB{
+		Records: map[string]map[string]*Record{
+			"example.org.": {"svc.example.org.": rec},
+		},
+	}
+
+	srvRes, err := g.Explain("svc.example.org.", dns.TypeSRV, net.ParseIP("192.0.2.1"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"1 10 443 10.0.0.1.", "1 10 443 2001:db8::1."}, srvRes.Result.Answers)
+	assert.True(t, srvRes.Backends[0].Selected)
+
+	httpsRes, err := g.Explain("svc.example.org.", dns.TypeHTTPS, net.ParseIP("192.0.2.1"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{`1 . alpn="h3,h2" port=443 ipv4hint=10.0.0.1 ipv6hint=2001:db8::1`}, httpsRes.Result.Answers)
+	assert.True(t, httpsRes.Backends[0].Selected)
+	assert.True(t, httpsRes.Backends[1].Selected)
+}

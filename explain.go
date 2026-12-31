@@ -400,9 +400,73 @@ func (g *GSLB) explainRecord(domain, zone string, record *Record, recordType uin
 	for _, ans := range res.Result.Answers {
 		selectedSet[ans] = true
 	}
+	res.Result.Answers = formatExplainAnswers(record, recordType, res.Result.Answers)
 	res.Steps = explain.steps
 	res.Backends = buildExplainBackends(record.Backends, recordType, selectedSet)
 	return res
+}
+
+func formatExplainAnswers(record *Record, recordType uint16, rawAnswers []string) []string {
+	if len(rawAnswers) == 0 {
+		return rawAnswers
+	}
+	switch recordType {
+	case dns.TypeSRV:
+		out := make([]string, 0, len(rawAnswers))
+		for _, addr := range rawAnswers {
+			port, priority, weight := 0, 0, 1
+			for _, b := range record.Backends {
+				if b.GetAddress() == addr {
+					port = b.GetPort()
+					priority = b.GetPriority()
+					weight = b.GetWeight()
+					if weight <= 0 {
+						weight = 1
+					}
+					break
+				}
+			}
+			out = append(out, fmt.Sprintf("%d %d %d %s", priority, weight, port, dns.Fqdn(addr)))
+		}
+		return out
+	case dns.TypeHTTPS, dns.TypeSVCB:
+		alpn := record.ALPN
+		if len(alpn) == 0 {
+			alpn = []string{"h3", "h2"}
+		}
+		var v4, v6 []string
+		port := 0
+		for _, addr := range rawAnswers {
+			if ip := net.ParseIP(addr); ip != nil {
+				if ip.To4() != nil {
+					v4 = append(v4, addr)
+				} else {
+					v6 = append(v6, addr)
+				}
+			}
+			if port == 0 {
+				for _, b := range record.Backends {
+					if b.GetAddress() == addr && b.GetPort() > 0 {
+						port = b.GetPort()
+						break
+					}
+				}
+			}
+		}
+		parts := []string{"1", ".", fmt.Sprintf("alpn=%q", strings.Join(alpn, ","))}
+		if port > 0 {
+			parts = append(parts, fmt.Sprintf("port=%d", port))
+		}
+		if len(v4) > 0 {
+			parts = append(parts, "ipv4hint="+strings.Join(v4, ","))
+		}
+		if len(v6) > 0 {
+			parts = append(parts, "ipv6hint="+strings.Join(v6, ","))
+		}
+		return []string{strings.Join(parts, " ")}
+	default:
+		return rawAnswers
+	}
 }
 
 func buildExplainBackends(backends []BackendInterface, recordType uint16, selectedSet map[string]bool) []ExplainBackend {
