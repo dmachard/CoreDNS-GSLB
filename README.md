@@ -65,7 +65,7 @@ To get up and running quickly using Docker Compose or to compile the plugin loca
 | [Health Checks](docs/healthchecks.md) | Active health checking (HTTP/S, TCP, ICMP, MySQL, gRPC, Lua) and profiles |
 | [Backend Discovery](docs/discovery.md) | Static configs, defaults, tags, and dynamic discovery (Consul, HTTP, SVCB) |
 | [ECS Compliance](docs/ecs.md) | EDNS Client Subnet compliance and caching scope |
-| [Architecture & Deployments](docs/deployments/standalone.md) | Standalone and Cluster deployments, Anycast/BGP (RHI), and Consul integration |
+| [Architecture & Deployments](docs/deployments/) | [Standalone](docs/deployments/standalone.md), [Cluster](docs/deployments/clustering.md), [Offloaded](docs/deployments/offloaded.md), [Anycast/BGP (RHI)](docs/deployments/rhi.md), and [Consul](docs/deployments/consul.md) |
 | [API Reference](docs/api.md) | REST API endpoints, embedded `/ui` dashboard, and OpenAPI schema |
 | [CLI Guide](docs/cli.md) | Command-line client tool (`status`, `backends`, `explain`, `events`, `validate`) |
 | [Observability](docs/observability.md) | Prometheus metrics |
