@@ -43,7 +43,7 @@ Unlike many existing solutions, this plugin is designed for non-Kubernetes infra
 - **Resource efficient**: Adaptive healthchecks reduce load on unused backends
 - **Production ready**: Prometheus metrics and comprehensive observability
 
-### Embedded Operations UI (`/ui`)
+### Embedded Operations UI
 
 <p align="center">
   <img src="docs/ui_demo.gif" alt="CoreDNS-GSLB Operations UI — Overview & Explain"/>
