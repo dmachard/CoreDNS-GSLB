@@ -20,23 +20,24 @@ type FallbackPolicy struct {
 
 // Record represents a GSLB record in the YAML config.
 type Record struct {
-	Fqdn           string
-	Zone           string
-	Mode           string
-	Backends       []BackendInterface
-	Owner          string
-	Description    string
-	RecordTTL      int
-	ScrapeInterval string
-	ScrapeRetries  int
-	ScrapeTimeout  string
-	FallbackPolicy FallbackPolicy
-	Discovery      *DiscoveryConfig
-	ALPN           []string
-	ticker         *time.Ticker
-	tickerInterval time.Duration
-	mutex          sync.RWMutex
-	cancelFunc     context.CancelFunc
+	Fqdn            string
+	Zone            string
+	Mode            string
+	Backends        []BackendInterface
+	Owner           string
+	Description     string
+	RecordTTL       int
+	ScrapeInterval  string
+	ScrapeRetries   int
+	ScrapeTimeout   string
+	FallbackPolicy  FallbackPolicy
+	Discovery       *DiscoveryConfig
+	ALPN            []string
+	ticker          *time.Ticker
+	tickerInterval  time.Duration
+	mutex           sync.RWMutex
+	cancelFunc      context.CancelFunc
+	onInitialScrape func()
 }
 
 func (r *Record) UnmarshalYAML(unmarshal func(interface{}) error) error {
@@ -242,6 +243,9 @@ func (r *Record) scrapeBackends(ctx context.Context, g *GSLB) {
 
 	// Initial scrape run on startup (t=0)
 	r.performScrapeIteration(ctx, g, &scrapeInterval)
+	if r.onInitialScrape != nil {
+		r.onInitialScrape()
+	}
 
 	for {
 		select {

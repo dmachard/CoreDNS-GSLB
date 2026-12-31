@@ -210,3 +210,86 @@ records:
 		rec.cancelFunc()
 	}
 }
+
+func TestGSLB_Ready(t *testing.T) {
+	t.Run("uninitialized-not-ready", func(t *testing.T) {
+		g := &GSLB{}
+		assert.False(t, g.Ready())
+	})
+
+	t.Run("empty-zone-ready-immediately", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		zoneFile := filepath.Join(tmpDir, "db.example.org.yml")
+		assert.NoError(t, os.WriteFile(zoneFile, []byte("records: {}\n"), 0644))
+
+		g := &GSLB{Zones: map[string]string{"example.org.": zoneFile}}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		assert.NoError(t, g.initializeRecordsFromFiles(ctx, g.Zones))
+		assert.True(t, g.Ready())
+	})
+
+	t.Run("warm-start-from-state-file-ready-immediately", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		zoneFile := filepath.Join(tmpDir, "db.example.org.yml")
+		content := `
+records:
+  api.example.org.:
+    mode: failover
+    backends:
+      - address: "192.168.1.50"
+        priority: 1
+`
+		assert.NoError(t, os.WriteFile(zoneFile, []byte(content), 0644))
+
+		stateFile := filepath.Join(tmpDir, "state.json")
+		stateContent := `{"api.example.org.|192.168.1.50": {"status": "healthy"}}`
+		assert.NoError(t, os.WriteFile(stateFile, []byte(stateContent), 0644))
+
+		g := &GSLB{
+			StatePersistEnable:   true,
+			StatePersistPath:     stateFile,
+			StatePersistInterval: "30s",
+			StateMaxAge:          "300s",
+			MaxStaggerStart:      "30s",
+			BatchSizeStart:       1,
+			Zones:                map[string]string{"example.org.": zoneFile},
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		assert.NoError(t, g.initializeRecordsFromFiles(ctx, g.Zones))
+		assert.True(t, g.Ready())
+	})
+
+	t.Run("cold-start-ready-after-initial-scrape", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		zoneFile := filepath.Join(tmpDir, "db.example.org.yml")
+		content := `
+records:
+  api.example.org.:
+    mode: failover
+    backends:
+      - address: "192.168.1.50"
+        priority: 1
+        assume_healthy: true
+`
+		assert.NoError(t, os.WriteFile(zoneFile, []byte(content), 0644))
+
+		g := &GSLB{
+			Zones: map[string]string{"example.org.": zoneFile},
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		assert.False(t, g.Ready())
+		assert.NoError(t, g.initializeRecordsFromFiles(ctx, g.Zones))
+
+		assert.Eventually(t, func() bool {
+			return g.Ready()
+		}, 2*time.Second, 10*time.Millisecond)
+	})
+}

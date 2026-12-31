@@ -26,7 +26,7 @@ What it does:
 - **Adaptive monitoring** that reduces healthcheck frequency for idle records
 - **Live configuration reload** without restarting CoreDNS
 - **Bulk backends management via API**: Instantly enable or disable multiple backends by location or IP prefix
-- **Dry-run routing simulator & time-machine (`explain` / `events`)**: Replay routing decisions via `GET /api/explain`, `gslbctl explain` (with `--at` historical state rewind), inspect state transition events, or use the embedded `/ui` operations dashboard
+- **Routing simulator & embedded UI**: Dry-run routing decisions (live or historical rewind) and inspect state transitions via API, CLI, or web UI
 - **Supported record types**: Serving dynamic responses for standard `A`, `AAAA`, `CNAME`, `SRV`, `TXT`, `SVCB`, and `HTTPS` queries based on backend status
 - **CNAME Redirection for FQDN Backends**: Support hostname/FQDN targets in backend pools, running healthchecks normally and automatically responding with CNAME records if selected
 - **Wildcard record support**: Support for standard DNS wildcard records (`*.domain.tld`)
@@ -65,7 +65,7 @@ To get up and running quickly using Docker Compose or to compile the plugin loca
 | [Health Checks](docs/healthchecks.md) | Active health checking (HTTP/S, TCP, ICMP, MySQL, gRPC, Lua) and profiles |
 | [Backend Discovery](docs/discovery.md) | Static configs, defaults, tags, and dynamic discovery (Consul, HTTP, SVCB) |
 | [ECS Compliance](docs/ecs.md) | EDNS Client Subnet compliance and caching scope |
-| [Architecture & Deployments](docs/deployments/standalone.md) | Standalone and Cluster deployments, Anycast/BGP (RHI), and Consul integration |
+| [Architecture & Deployments](docs/deployments/) | [Standalone](docs/deployments/standalone.md), [Cluster](docs/deployments/clustering.md), [Offloaded](docs/deployments/offloaded.md), [Anycast/BGP (RHI)](docs/deployments/rhi.md), and [Consul](docs/deployments/consul.md) |
 | [API Reference](docs/api.md) | REST API endpoints, embedded `/ui` dashboard, and OpenAPI schema |
 | [CLI Guide](docs/cli.md) | Command-line client tool (`status`, `backends`, `explain`, `events`, `validate`) |
 | [Observability](docs/observability.md) | Prometheus metrics |
