@@ -10,6 +10,7 @@ import (
 
 	"github.com/coredns/coredns/plugin"
 	clog "github.com/coredns/coredns/plugin/pkg/log"
+	"github.com/coredns/coredns/plugin/ready"
 	"github.com/oschwald/geoip2-golang"
 	"github.com/redis/go-redis/v9"
 )
@@ -77,9 +78,21 @@ type GSLB struct {
 	events         atomic.Pointer[eventRing]
 
 	statePersistCancel context.CancelFunc
+
+	ready         atomic.Bool
+	stateRestored atomic.Bool
 }
 
+var _ ready.Readiness = (*GSLB)(nil)
+
 func (g *GSLB) Name() string { return "gslb" }
+
+// Ready implements CoreDNS ready.Readiness. It returns true once zones are
+// loaded and either persisted state was restored or every initial record has
+// completed its first healthcheck cycle.
+func (g *GSLB) Ready() bool {
+	return g.ready.Load()
+}
 
 func (g *GSLB) ServeAPI() {
 	mux := http.NewServeMux()
@@ -144,6 +157,8 @@ func (g *GSLB) updateRecords(ctx context.Context, newGSLB *GSLB) {
 }
 
 func (g *GSLB) initializeRecordsFromFiles(ctx context.Context, zoneFiles map[string]string) error {
+	g.ready.Store(false)
+	g.stateRestored.Store(false)
 	g.Records = make(map[string]map[string]*Record)
 	for zone, file := range zoneFiles {
 		log.Infof("Loading records for zone %s from %s", zone, file)
@@ -161,6 +176,18 @@ func (g *GSLB) initializeRecordsFromFiles(ctx context.Context, zoneFiles map[str
 		}
 	}
 
+	totalRecords := 0
+	for _, records := range g.Records {
+		totalRecords += len(records)
+	}
+
+	var remaining atomic.Int64
+	if g.stateRestored.Load() || totalRecords == 0 {
+		g.ready.Store(true)
+	} else {
+		remaining.Store(int64(totalRecords))
+	}
+
 	groups := g.batchRecords(g.BatchSizeStart)
 	for i, group := range groups {
 		type recordContext struct {
@@ -171,6 +198,13 @@ func (g *GSLB) initializeRecordsFromFiles(ctx context.Context, zoneFiles map[str
 		for idx, record := range group {
 			recordCtx, cancel := context.WithCancel(ctx)
 			record.cancelFunc = cancel
+			if !g.ready.Load() {
+				record.onInitialScrape = func() {
+					if remaining.Add(-1) == 0 {
+						g.ready.Store(true)
+					}
+				}
+			}
 			groupCtxs[idx] = recordContext{record: record, ctx: recordCtx}
 		}
 

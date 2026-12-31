@@ -110,6 +110,7 @@ func (g *GSLB) LoadState() error {
 	g.Mutex.Lock()
 	defer g.Mutex.Unlock()
 
+	restored := false
 	for key, bState := range state {
 		parts := strings.SplitN(key, "|", 2)
 		if len(parts) != 2 {
@@ -136,6 +137,7 @@ func (g *GSLB) LoadState() error {
 		}
 
 		if found {
+			restored = true
 			// Apply last resolution time if it is newer than what we currently have
 			if !bState.LastResolution.IsZero() {
 				currentVal, exists := g.LastResolution.Load(fqdn)
@@ -148,6 +150,9 @@ func (g *GSLB) LoadState() error {
 		}
 	}
 
+	if restored {
+		g.stateRestored.Store(true)
+	}
 	log.Infof("Loaded initial state for %d backend(s) from %s", len(state), g.StatePersistPath)
 	return nil
 }

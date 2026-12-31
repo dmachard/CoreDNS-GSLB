@@ -26,7 +26,7 @@ What it does:
 - **Adaptive monitoring** that reduces healthcheck frequency for idle records
 - **Live configuration reload** without restarting CoreDNS
 - **Bulk backends management via API**: Instantly enable or disable multiple backends by location or IP prefix
-- **Dry-run routing simulator & time-machine (`explain` / `events`)**: Replay routing decisions via `GET /api/explain`, `gslbctl explain` (with `--at` historical state rewind), inspect state transition events, or use the embedded `/ui` operations dashboard
+- **Routing simulator & embedded UI**: Dry-run routing decisions (live or historical rewind) and inspect state transitions via API, CLI, or web UI
 - **Supported record types**: Serving dynamic responses for standard `A`, `AAAA`, `CNAME`, `SRV`, `TXT`, `SVCB`, and `HTTPS` queries based on backend status
 - **CNAME Redirection for FQDN Backends**: Support hostname/FQDN targets in backend pools, running healthchecks normally and automatically responding with CNAME records if selected
 - **Wildcard record support**: Support for standard DNS wildcard records (`*.domain.tld`)

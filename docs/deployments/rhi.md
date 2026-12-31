@@ -14,20 +14,20 @@ flowchart TD
     coredns -->|Active probes| backends[Backend Pool]
 ```
 
-## Step 1: CoreDNS Prometheus Metrics Configuration
+## Step 1: CoreDNS Readiness & Prometheus Metrics Configuration
 
-Ensure the Prometheus `metrics` plugin is active in your CoreDNS `Corefile` (usually listening on port `9153`):
+Enable the CoreDNS `ready` and `prometheus` plugins in your `Corefile`:
 
 ```corefile
 . {
+    ready :8181
     prometheus :9153
     gslb db.gslb.example.com.yml
 }
 ```
 
-This exposes GSLB metrics at `http://localhost:9153/metrics`. The key metric to watch is:
-
-*   **`coredns_gslb_record_health_status`**: Exposes `1` if at least one backend is healthy (so the node should receive traffic), and `0` if all backends are down (so the node should withdraw itself).
+*   **`http://localhost:8181/ready`** (CoreDNS `ready` plugin): `gslb` implements CoreDNS `ready.Readiness` and returns `200 OK` only after all zones are loaded and either persisted state has been restored or the first healthcheck cycle has completed—preventing Anycast VIP announcement on cold start.
+*   **`http://localhost:9153/metrics`** (`coredns_gslb_record_health_status`): Exposes `1` if at least one backend is healthy (so the node should receive traffic), and `0` if all backends are down (so the node should withdraw itself).
 
 ## Step 2: Route Health Injection (RHI) Script
 
