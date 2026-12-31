@@ -3,7 +3,7 @@
 CoreDNS-GSLB allows you to build and manage backend pools using three distinct approaches: static configuration, dynamic management via the REST API, or dynamic Service Discovery from external catalogs and DNS endpoints.
 
 - **Static Configuration**: Configured directly in the zone YAML files. Best for stable, fixed backend pools.
-- **[REST API](api.md)**: Managed via HTTP REST endpoints (bulk PUT/POST operations). Best for CI/CD integrations.
+- **[REST API](api.md)**: Managed via HTTP REST endpoints (bulk POST operations). Best for CI/CD integrations.
 - **Backend Discovery**: Dynamically fetched from external service registries (Consul, HTTP endpoints, or DNS SVCB/HTTPS records).
 
 ---

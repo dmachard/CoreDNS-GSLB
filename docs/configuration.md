@@ -24,7 +24,7 @@ gslb {
     disable_txt
 
     # Scrapers and Healthchecks Startup Settings
-    max_stagger_start "120s"
+    max_stagger_start "60s"
     batch_size_start 100
 
     # Scraper Idle optimization
@@ -72,14 +72,6 @@ gslb {
     * `country_db`: Used for matching by `country` (two-letter ISO code) and `continent`.
     * `city_db`: Used for matching by coordinates (`latitude` and `longitude`), `city`, `subdivision`, `country`, and `continent`.
     * `asn_db`: Used for matching by Autonomous System Number (`asn`).
-  * **Block Syntax Support**: You can also use a block format:
-    ```corefile
-    geoip_maxmind {
-        country_db /coredns/GeoLite2-Country.mmdb
-        city_db    /coredns/GeoLite2-City.mmdb
-        asn_db     /coredns/GeoLite2-ASN.mmdb
-    }
-    ```
 * **`geoip_custom <path>`**: Path to a YAML file mapping subnets to custom locations for custom-scoped geographical routing. Subnets are pre-parsed on load and configuration reloads to avoid runtime overhead.
 
 ### DNS & Protocol Flags
@@ -87,7 +79,7 @@ gslb {
 * **`disable_txt`**: Disables automatic TXT record generation for GSLB-managed domains. If set, TXT queries are passed to the next plugin or return empty.
 
 ### Startup & Timing Tuning
-* **`max_stagger_start <duration>`**: The maximum duration to randomize/stagger the start of background healthchecks (default: `"120s"`).
+* **`max_stagger_start <duration>`**: The maximum duration to randomize/stagger the start of background healthchecks (default: `"60s"`).
 * **`batch_size_start <number>`**: The number of backend healthcheck scrapers to boot up concurrently during startup (default: `100`).
 * **`resolution_idle_timeout <duration>`**: The duration after which a record is considered idle if it receives no DNS queries (default: `"3600s"`).
 * **`healthcheck_idle_multiplier <multiplier>`**: The factor by which a backend's health check scrape interval is multiplied when the record becomes idle (default: `10`).
