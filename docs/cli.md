@@ -38,6 +38,10 @@ gslbctl <command> [options]
   Disable backends by tags, address prefix, or location.
 - `status`  
   Show the current GSLB status (all records and backends).
+- `explain <fqdn> [--client-ip ip] [--type A] [--at RFC3339|-15m] [--json]`  
+  Simulate DNS routing in dry-run mode and display the decision trace (GeoIP lookup, backend filtering, fallback policy, and final answer). Use `--at` to rewind state transition events to a past timestamp.
+- `events [--record fqdn] [--since 1h] [--limit 50] [--json]`  
+  Display recent backend health, enable/disable, and config reload transitions.
 - `validate <config.yml> [--strict]`  
   Offline validation of a zone configuration file. If `--strict` is enabled, any warnings will cause validation to fail (returning exit code 1).
 
@@ -98,4 +102,19 @@ Example output (if backends are affected):
 ```
 ZONE                    RECORD                        BACKEND
 app-x.gslb.example.com. webapp.app-x.gslb.example.com. 172.16.0.10
+```
+
+Explain a routing decision for a client IP:
+```bash
+gslbctl explain webapp.app-x.gslb.example.com. --client-ip 192.0.2.10 --type A
+```
+
+Explain what GSLB would have returned 15 minutes ago:
+```bash
+gslbctl explain webapp.app-x.gslb.example.com. --client-ip 192.0.2.10 --at -15m
+```
+
+List recent state transitions for a record:
+```bash
+gslbctl events --record webapp.app-x.gslb.example.com. --since 1h
 ```

@@ -26,6 +26,7 @@ What it does:
 - **Adaptive monitoring** that reduces healthcheck frequency for idle records
 - **Live configuration reload** without restarting CoreDNS
 - **Bulk backends management via API**: Instantly enable or disable multiple backends by location or IP prefix
+- **Dry-run routing simulator & time-machine (`explain` / `events`)**: Replay routing decisions via `GET /api/explain`, `gslbctl explain` (with `--at` historical state rewind), inspect state transition events, or use the embedded `/ui` operations dashboard
 - **Supported record types**: Serving dynamic responses for standard `A`, `AAAA`, `CNAME`, `SRV`, `TXT`, `SVCB`, and `HTTPS` queries based on backend status
 - **CNAME Redirection for FQDN Backends**: Support hostname/FQDN targets in backend pools, running healthchecks normally and automatically responding with CNAME records if selected
 - **Wildcard record support**: Support for standard DNS wildcard records (`*.domain.tld`)
@@ -42,11 +43,16 @@ Unlike many existing solutions, this plugin is designed for non-Kubernetes infra
 - **Resource efficient**: Adaptive healthchecks reduce load on unused backends
 - **Production ready**: Prometheus metrics and comprehensive observability
 
+### Embedded Operations UI (`/ui`)
+
+<p align="center">
+  <img src="docs/ui_demo.gif" alt="CoreDNS-GSLB Operations UI — Overview & Explain"/>
+</p>
+
+
 ## 🚀 Getting Started
 
 To get up and running quickly using Docker Compose or to compile the plugin locally, check out the **[Getting Started Guide](docs/getting_started.md)**.
-
-
 ## 📚 Documentation
 
 | Topic | Description |
@@ -60,8 +66,8 @@ To get up and running quickly using Docker Compose or to compile the plugin loca
 | [Backend Discovery](docs/discovery.md) | Static configs, defaults, tags, and dynamic discovery (Consul, HTTP, SVCB) |
 | [ECS Compliance](docs/ecs.md) | EDNS Client Subnet compliance and caching scope |
 | [Architecture & Deployments](docs/deployments/standalone.md) | Standalone and Cluster deployments, Anycast/BGP (RHI), and Consul integration |
-| [API Reference](docs/api.md) | REST API endpoints and OpenAPI schema |
-| [CLI Guide](docs/cli.md) | Command-line client tool |
+| [API Reference](docs/api.md) | REST API endpoints, embedded `/ui` dashboard, and OpenAPI schema |
+| [CLI Guide](docs/cli.md) | Command-line client tool (`status`, `backends`, `explain`, `events`, `validate`) |
 | [Observability](docs/observability.md) | Prometheus metrics |
 | [Performance Benchmarks](docs/performance/benchmarks.md) | Resource usage and local benchmarking guides |
 | [Troubleshooting](docs/troubleshooting.md) | Troubleshooting and debugging |

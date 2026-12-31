@@ -52,3 +52,12 @@
 You can enable the built-in HTTP REST API server to dynamically manage backends, view status, and integrate with external tools.
 
 To configure the API listen address, port, basic authentication, and TLS certificates, please refer to the **[Corefile Reference](configuration.md#rest-api-options)**.
+
+## Embedded Operations UI
+
+When the REST API is enabled, a lightweight single-page operations dashboard is served at `/ui` by default (protected by the same HTTP Basic Auth and TLS configuration). To disable it while keeping the JSON API endpoints active, set `api_ui_enable false` in your Corefile. It provides:
+
+- **Overview**: Live view of zones, records, and backend health states.
+- **Explain**: Interactive dry-run simulator (`FQDN`, `Client IP`, `Type`, optional `--at` timestamp) with the record's recent state transition history and one-click rewind.
+
+![CoreDNS-GSLB Operations UI](ui_demo.gif)

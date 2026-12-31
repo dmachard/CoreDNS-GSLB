@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CoreDNS-GSLB — Operations Console</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 70 70'%3E%3Cg fill='none' stroke='%230f172a' stroke-width='2'%3E%3Ccircle cx='35' cy='35' r='30'/%3E%3Cellipse cx='35' cy='25' rx='25' ry='5'/%3E%3Cellipse cx='35' cy='35' rx='30' ry='3'/%3E%3Cellipse cx='35' cy='45' rx='25' ry='5'/%3E%3Cellipse cx='35' cy='35' rx='8' ry='30'/%3E%3Cellipse cx='35' cy='35' rx='18' ry='30'/%3E%3C/g%3E%3Ccircle cx='20' cy='25' r='4.5' fill='%23EA580C'/%3E%3Ccircle cx='45' cy='30' r='4.5' fill='%23EA580C'/%3E%3Ccircle cx='35' cy='50' r='4.5' fill='%23EA580C'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f8fafc; --surface: #fff; --surface-2: #f1f5f9; --glass: rgba(255,255,255,.85);
+    --border: rgba(15,23,42,.10); --border-strong: rgba(15,23,42,.18);
+    --text: #0f172a; --muted: #64748b;
+    --accent: #0891b2; --accent-2: #0e7490; --accent-bg: rgba(8,145,178,.10);
+    --ok: #059669; --ok-bg: rgba(5,150,105,.10);
+    --bad: #dc2626; --bad-bg: rgba(220,38,38,.10);
+    --warn: #d97706; --warn-bg: rgba(217,119,6,.10);
+    --shadow: 0 8px 24px -10px rgba(15,23,42,.12);
+  }
+  [data-theme="dark"] {
+    --bg: #070b14; --surface: #0f172a; --surface-2: #162033; --glass: rgba(15,23,42,.78);
+    --border: rgba(148,163,184,.14); --border-strong: rgba(148,163,184,.24);
+    --text: #f1f5f9; --muted: #94a3b8;
+    --accent: #22d3ee; --accent-2: #06b6d4; --accent-bg: rgba(34,211,238,.12);
+    --ok: #34d399; --ok-bg: rgba(52,211,153,.13);
+    --bad: #f87171; --bad-bg: rgba(248,113,113,.14);
+    --warn: #fbbf24; --warn-bg: rgba(251,191,36,.14);
+    --shadow: 0 12px 32px -12px rgba(0,0,0,.55);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; color: var(--text); line-height: 1.5;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+    background: var(--bg) radial-gradient(ellipse 80% 50% at 50% -20%, rgba(6,182,212,.12), transparent) fixed;
+    -webkit-font-smoothing: antialiased;
+  }
+  header {
+    position: sticky; top: 0; z-index: 20; padding: 12px 24px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    background: var(--glass); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border);
+  }
+  main { max-width: 1180px; margin: 24px auto; padding: 0 20px 48px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .84rem; }
+
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .right { text-align: right; }
+  .muted { color: var(--muted); font-size: .84rem; }
+  .sm { font-size: .74rem; }
+  .ok { color: var(--ok); }
+  .bad { color: var(--bad); }
+
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -.02em; }
+  .brand-gslb { background: linear-gradient(135deg, #F59E0B, #D97706, #B45309); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .brand .sub { font-weight: 500; font-size: .78rem; color: var(--muted); border-left: 1px solid var(--border-strong); padding-left: 10px; }
+
+  .nav-pills { display: flex; gap: 4px; padding: 4px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; }
+  .nav-pills button { background: none; border: none; color: var(--muted); padding: 6px 14px; border-radius: 7px; cursor: pointer; font-size: .85rem; font-weight: 500; }
+  .nav-pills button:hover { color: var(--text); }
+  .nav-pills button.active { background: var(--surface); color: var(--accent); box-shadow: 0 2px 8px rgba(0,0,0,.18); font-weight: 600; }
+
+  .panel { display: none; animation: fade .18s ease; }
+  .panel.active { display: block; }
+  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .card, .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); }
+  .stat { padding: 14px 16px; }
+  .stat-val { font-size: 1.55rem; font-weight: 700; margin-top: 4px; letter-spacing: -.02em; }
+  .card { padding: 18px 20px; margin-bottom: 16px; }
+  .card-hdr { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .card-title { margin: 0; font-size: .95rem; font-weight: 600; }
+
+  .form-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label, .stat-lbl, th { font-size: .74rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .f-grow { flex: 2; min-width: 210px; }
+  .f-med { flex: 1; min-width: 150px; }
+
+  input, select, .btn {
+    border-radius: 8px; font-size: .86rem; outline: none; transition: border-color .15s, background .15s;
+  }
+  input, select { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); padding: 8px 11px; }
+  input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+  .btn { cursor: pointer; padding: 6px 12px; font-weight: 600; white-space: nowrap; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); }
+  .btn:hover:not(:disabled) { color: var(--text); border-color: var(--border-strong); }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .btn-primary { background: linear-gradient(135deg, var(--accent-2), #0284c7); color: #fff; border: none; padding: 9px 18px; box-shadow: 0 4px 14px rgba(6,182,212,.28); }
+  .btn-primary:hover { filter: brightness(1.08); }
+  .btn-ghost { background: none; color: var(--accent); padding: 4px 10px; font-size: .78rem; }
+  .btn-ghost:hover { background: var(--accent-bg); border-color: var(--accent); }
+
+  table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: rgba(148,163,184,.04); }
+  tr.selected { background: rgba(52,211,153,.06); }
+
+  .badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: .75rem; font-weight: 600; white-space: nowrap; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .b-ok { background: var(--ok-bg); color: var(--ok); }
+  .b-bad { background: var(--bad-bg); color: var(--bad); }
+  .b-warn { background: var(--warn-bg); color: var(--warn); }
+  .b-accent { background: var(--accent-bg); color: var(--accent); }
+  .b-muted { background: rgba(148,163,184,.14); color: var(--muted); }
+
+  .be-pill { display: inline-flex; align-items: center; gap: 6px; background: var(--surface-2); border: 1px solid var(--border); padding: 2px 8px; border-radius: 6px; font-size: .8rem; }
+  .be-pill .dot { width: 7px; height: 7px; }
+  .be-pill.ok .dot { background: var(--ok); }
+  .be-pill.bad .dot { background: var(--bad); }
+  .be-pill.muted .dot { background: var(--muted); }
+  .hero { background: linear-gradient(135deg, rgba(6,182,212,.09), rgba(99,102,241,.07)); border: 1px solid rgba(34,211,238,.25); border-radius: 14px; padding: 18px 20px; margin-bottom: 16px; }
+  .ans-chip { background: var(--surface); border: 1px solid var(--accent); color: var(--accent); padding: 6px 14px; border-radius: 8px; font: 600 .95rem ui-monospace, monospace; }
+
+  .steps { position: relative; padding-left: 34px; margin-top: 6px; counter-reset: s; }
+  .steps::before { content: ""; position: absolute; left: 11px; top: 12px; bottom: 12px; width: 2px; background: var(--border-strong); }
+  .step { position: relative; padding: 6px 0 10px; font: .83rem ui-monospace, monospace; counter-increment: s; }
+  .step::before {
+    content: counter(s); position: absolute; left: -34px; top: 5px; z-index: 1; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--surface); box-shadow: inset 0 0 0 20px var(--accent-bg); border: 1.5px solid var(--accent); color: var(--accent);
+    font: 700 .72rem Inter, system-ui, sans-serif; display: grid; place-items: center;
+  }
+
+  .err { display: none; background: var(--bad-bg); color: var(--bad); border: 1px solid rgba(248,113,113,.3); border-radius: 8px; padding: 10px 14px; font-size: .86rem; margin-top: 12px; }
+  .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); font-size: .83rem; color: var(--muted); }
+  .empty { text-align: center; padding: 24px 12px; color: var(--muted); font-size: .88rem; }
+  @media (max-width: 720px) { header { flex-wrap: wrap; } .brand .sub { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="38" height="38" viewBox="0 0 70 70" aria-hidden="true">
+      <defs><linearGradient id="gslbDot" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#FB923C"/><stop offset="100%" stop-color="#EA580C"/></linearGradient></defs>
+      <g fill="none" stroke="currentColor" stroke-linecap="round">
+        <ellipse cx="35" cy="25" rx="25" ry="5" stroke-width="1.6" opacity=".65"/>
+        <ellipse cx="35" cy="35" rx="30" ry="3" stroke-width="2" opacity=".8"/>
+        <ellipse cx="35" cy="45" rx="25" ry="5" stroke-width="1.6" opacity=".65"/>
+        <ellipse cx="35" cy="35" rx="8" ry="30" stroke-width="1.6" opacity=".55"/>
+        <ellipse cx="35" cy="35" rx="18" ry="30" stroke-width="1.2" opacity=".45"/>
+        <circle cx="35" cy="35" r="30" stroke-width="1.8" opacity=".75"/>
+      </g>
+      <circle cx="20" cy="25" r="4" fill="none" stroke="#EA580C" stroke-width="1.6"><animate attributeName="r" values="4;11" dur="2s" repeatCount="indefinite"/><animate attributeName="opacity" values=".8;0" dur="2s" repeatCount="indefinite"/></circle>
+      <circle cx="20" cy="25" r="4" fill="url(#gslbDot)"><animate attributeName="r" values="3.5;6;3.5" dur="2s" repeatCount="indefinite"/></circle>
+      <circle cx="45" cy="30" r="4" fill="none" stroke="#EA580C" stroke-width="1.6"><animate attributeName="r" values="4;11" dur="2s" begin=".6s" repeatCount="indefinite"/><animate attributeName="opacity" values=".8;0" dur="2s" begin=".6s" repeatCount="indefinite"/></circle>
+      <circle cx="45" cy="30" r="4" fill="url(#gslbDot)"><animate attributeName="r" values="3.5;6;3.5" dur="2s" begin=".6s" repeatCount="indefinite"/></circle>
+      <circle cx="35" cy="50" r="4" fill="none" stroke="#EA580C" stroke-width="1.6"><animate attributeName="r" values="4;11" dur="2s" begin="1.2s" repeatCount="indefinite"/><animate attributeName="opacity" values=".8;0" dur="2s" begin="1.2s" repeatCount="indefinite"/></circle>
+      <circle cx="35" cy="50" r="4" fill="url(#gslbDot)"><animate attributeName="r" values="3.5;6;3.5" dur="2s" begin="1.2s" repeatCount="indefinite"/></circle>
+    </svg>
+    <span>CoreDNS-<span class="brand-gslb">GSLB</span></span>
+    <span class="sub">Operations Console</span>
+  </div>
+  <nav class="nav-pills">
+    <button data-tab="overview" class="active">Overview</button>
+    <button data-tab="explain">Explain</button>
+  </nav>
+  <div class="row">
+    <select id="auto-refresh" title="Auto-refresh interval">
+      <option value="0">Auto: Off</option><option value="5">Auto: 5s</option>
+      <option value="10">Auto: 10s</option><option value="30">Auto: 30s</option><option value="60">Auto: 60s</option>
+    </select>
+    <button class="btn" id="btn-theme" title="Toggle light/dark theme">Theme</button>
+  </div>
+</header>
+
+<main>
+  <section id="tab-overview" class="panel active">
+    <div class="stats" id="ov-stats"></div>
+    <div class="card">
+      <div class="card-hdr">
+        <h2 class="card-title">Zones &amp; Records</h2>
+        <div class="row">
+          <select id="ov-zone"><option value="">All zones</option></select>
+          <select id="ov-status"><option value="">All status</option><option value="unhealthy">Unhealthy only</option><option value="healthy">Healthy only</option></select>
+          <input id="ov-filter" placeholder="Search record or IP...">
+          <select id="ov-size"><option value="25" selected>25 / page</option><option value="50">50 / page</option><option value="100">100 / page</option></select>
+          <button class="btn" id="btn-refresh">Refresh</button>
+        </div>
+      </div>
+      <div id="ov-body" class="empty">Loading overview...</div>
+    </div>
+  </section>
+
+  <section id="tab-explain" class="panel">
+    <div class="card">
+      <div class="card-hdr">
+        <h2 class="card-title">Dry-Run Routing Simulator</h2>
+        <span class="muted">Zero side-effects · no metrics or round-robin mutation</span>
+      </div>
+      <form id="ex-form" class="form-row">
+        <div class="field f-grow">
+          <label for="ex-fqdn">FQDN</label>
+          <input id="ex-fqdn" list="fqdn-list" placeholder="webapp.example.org." required>
+          <datalist id="fqdn-list"></datalist>
+        </div>
+        <div class="field f-med">
+          <label for="ex-ip">Client IP</label>
+          <input id="ex-ip" placeholder="192.0.2.10">
+        </div>
+        <div class="field">
+          <label for="ex-type">Type</label>
+          <select id="ex-type"><option>A</option><option>AAAA</option><option>CNAME</option><option>SRV</option><option>HTTPS</option><option>SVCB</option></select>
+        </div>
+        <div class="field">
+          <label for="ex-when">When</label>
+          <select id="ex-when">
+            <option value="">Live (now)</option><option value="-5m">5 min ago</option><option value="-15m">15 min ago</option>
+            <option value="-1h">1 hour ago</option><option value="-6h">6 hours ago</option><option value="-12h">12 hours ago</option>
+            <option value="custom">Custom date/time...</option>
+          </select>
+        </div>
+        <div class="field" id="ex-custom-wrap" style="display:none">
+          <label for="ex-custom">Exact Date &amp; Time</label>
+          <input id="ex-custom" type="datetime-local" step="1">
+        </div>
+        <button class="btn btn-primary" type="submit">Explain</button>
+      </form>
+      <div id="ex-err" class="err"></div>
+    </div>
+    <div id="ex-out"></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const badge = (t, c, dot) => `<span class="badge ${c}">${dot ? '<span class="dot"></span>' : ''}${esc(t)}</span>`;
+const stateCls = s => s === 'healthy' || s === 'enabled' ? 'b-ok' : (s === 'unhealthy' ? 'b-bad' : 'b-muted');
+const fmtLocal = iso => { const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString(); };
+const relTime = iso => {
+  const s = Math.round((Date.now() - new Date(iso)) / 1000);
+  return isNaN(s) ? '' : s < 60 ? s + 's ago' : s < 3600 ? (s / 60 | 0) + 'm ago' : s < 86400 ? (s / 3600 | 0) + 'h ago' : (s / 86400 | 0) + 'd ago';
+};
+const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
+
+let cache = null, page = 1, tab = 'overview', timer = null;
+
+function switchTab(name) {
+  tab = name;
+  document.querySelectorAll('.nav-pills button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+  if (name === 'overview') loadOverview();
+}
+
+function getAtParam() {
+  const v = $('ex-when').value;
+  if (!v || v !== 'custom') return v;
+  const d = new Date($('ex-custom').value);
+  return isNaN(d) ? '' : d.toISOString();
+}
+
+function setAtISO(iso) {
+  const custom = !!iso, wrap = $('ex-custom-wrap');
+  wrap.style.display = custom ? 'flex' : 'none';
+  if (!custom) { $('ex-when').value = ''; $('ex-custom').value = ''; return; }
+  const d = new Date(iso), p = n => String(n).padStart(2, '0');
+  if (isNaN(d)) return;
+  $('ex-custom').value = `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  $('ex-when').value = 'custom';
+}
+
+function setAutoRefresh(sec) {
+  clearInterval(timer); timer = null;
+  const n = +sec || 0;
+  store('gslb_auto_refresh', String(n));
+  if (n > 0) timer = setInterval(() => {
+    if (document.hidden) return;
+    if (tab === 'overview') loadOverview();
+    else if (tab === 'explain' && $('ex-fqdn').value.trim() && !getAtParam()) runExplain();
+  }, n * 1000);
+}
+
+function renderOverview(data) {
+  const q = $('ov-filter').value.trim().toLowerCase(), zSel = $('ov-zone').value, stSel = $('ov-status').value, size = +$('ov-size').value || 25;
+  const zones = Object.keys(data).sort(), zOpts = [`<option value="">All zones (${zones.length})</option>`];
+  let totalRec = 0, okRec = 0, totalBe = 0, okBe = 0, disBe = 0;
+  const fqdns = [], matched = [];
+
+  for (const zone of zones) {
+    const recs = [...(data[zone] || [])].sort((a, b) => a.record.localeCompare(b.record));
+    zOpts.push(`<option value="${esc(zone)}"${zone === zSel ? ' selected' : ''}>${esc(zone)} (${recs.length})</option>`);
+    for (const rec of recs) {
+      totalRec++; if (rec.status === 'healthy') okRec++;
+      fqdns.push(rec.record);
+      for (const b of (rec.backends || [])) { totalBe++; if (b.alive === 'healthy') okBe++; else if (b.alive === 'disabled') disBe++; }
+      if ((zSel && zone !== zSel) || (stSel && rec.status !== stSel)) continue;
+      if (q && !rec.record.toLowerCase().includes(q) && !zone.toLowerCase().includes(q) && !(rec.backends || []).some(b => b.address.toLowerCase().includes(q))) continue;
+      matched.push({ zone, rec });
+    }
+  }
+  $('ov-zone').innerHTML = zOpts.join('');
+  $('fqdn-list').innerHTML = fqdns.slice(0, 200).map(f => `<option value="${esc(f)}">`).join('');
+
+  const badBe = totalBe - okBe - disBe;
+  $('ov-stats').innerHTML = [
+    ['Zones', zones.length, 'Authoritative GSLB zones', ''],
+    ['Records', `${okRec}<span class="muted"> / ${totalRec}</span>`, 'Healthy records', ''],
+    ['Healthy Backends', okBe, `of ${totalBe} configured`, 'ok'],
+    ['Unhealthy / Disabled', `${badBe}<span class="muted"> / ${disBe}</span>`, 'Degraded or drained', badBe ? 'bad' : 'muted']
+  ].map(([l, v, s, c]) => `<div class="stat"><div class="stat-lbl">${l}</div><div class="stat-val ${c}">${v}</div><div class="muted sm">${s}</div></div>`).join('');
+
+  if (!matched.length) { $('ov-body').innerHTML = '<div class="empty">No matching records.</div>'; return; }
+
+  const pages = Math.max(1, Math.ceil(matched.length / size));
+  page = Math.min(Math.max(1, page), pages);
+  const start = (page - 1) * size, slice = matched.slice(start, start + size);
+
+  const rows = slice.map(({ rec }) => {
+    const bes = rec.backends || [];
+    const pills = bes.slice(0, 4).map(b => {
+      const c = b.alive === 'healthy' ? 'ok' : (b.alive === 'unhealthy' ? 'bad' : 'muted');
+      return `<span class="be-pill ${c}" title="${esc(b.alive)}"><span class="dot"></span><code>${esc(b.address)}</code></span>`;
+    });
+    if (bes.length > 4) pills.push(badge(`+${bes.length - 4} more`, 'b-muted'));
+    const beCell = pills.length ? `<div class="row">${pills.join('')}</div>` : '<span class="muted sm">no backends</span>';
+    return `<tr>
+      <td><code>${esc(rec.record)}</code></td>
+      <td>${badge(rec.status, stateCls(rec.status), 1)}</td>
+      <td>${beCell}</td>
+      <td class="right"><button class="btn btn-ghost" data-ex="${esc(rec.record)}">Explain &rarr;</button></td>
+    </tr>`;
+  }).join('');
+
+  $('ov-body').innerHTML = `
+    <table><thead><tr><th>Record</th><th>Status</th><th>Backends</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="pager">
+      <span>Showing <strong>${start + 1}–${start + slice.length}</strong> of <strong>${matched.length}</strong> record(s)</span>
+      <div class="row">
+        <button class="btn" id="pg-prev" ${page <= 1 ? 'disabled' : ''}>&larr; Prev</button>
+        <span>Page ${page} / ${pages}</span>
+        <button class="btn" id="pg-next" ${page >= pages ? 'disabled' : ''}>Next &rarr;</button>
+      </div>
+    </div>`;
+
+  $('pg-prev').onclick = () => { page--; renderOverview(data); };
+  $('pg-next').onclick = () => { page++; renderOverview(data); };
+  $('ov-body').querySelectorAll('[data-ex]').forEach(b => b.onclick = () => {
+    $('ex-fqdn').value = b.dataset.ex; setAtISO(''); switchTab('explain'); runExplain();
+  });
+}
+
+async function loadOverview() {
+  try {
+    const r = await fetch('/api/overview'), data = await r.json();
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    cache = data; renderOverview(data);
+  } catch (e) {
+    $('ov-body').innerHTML = `<div class="err" style="display:block">${esc(e.message)}</div>`;
+  }
+}
+
+async function runExplain() {
+  const errEl = $('ex-err'), outEl = $('ex-out'), fqdn = $('ex-fqdn').value.trim();
+  errEl.style.display = 'none';
+  if (!fqdn) return;
+  const p = new URLSearchParams({ fqdn, type: $('ex-type').value });
+  const ip = $('ex-ip').value.trim(), at = getAtParam();
+  if (ip) p.set('client_ip', ip);
+  if (at) p.set('at', at);
+  try {
+    const r = await fetch('/api/explain?' + p);
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.statusText);
+    const evR = await fetch('/api/events?record=' + encodeURIComponent(d.match.record) + '&limit=20');
+    const evList = evR.ok ? ((await evR.json()).events || []) : [];
+    const geo = d.geo ? Object.entries(d.geo).filter(([, v]) => v !== '' && v != null).map(([k, v]) => badge(`${k}: ${v}`, 'b-muted')).join(' ') : '';
+    const ans = (d.result.answers || []).map(a => `<span class="ans-chip">${esc(a)}</span>`).join('') || '<span class="muted">(empty answer section)</span>';
+    const steps = (d.steps || []).map(s => `<div class="step">${esc(s)}</div>`).join('');
+    const bRows = (d.backends || []).map(b => `<tr class="${b.selected ? 'selected' : ''}">
+      <td><code>${esc(b.address)}</code></td>
+      <td>${badge(b.enabled ? 'enabled' : 'disabled', b.enabled ? 'b-ok' : 'b-muted')}</td>
+      <td>${badge(b.healthy ? 'healthy' : 'unhealthy', b.healthy ? 'b-ok' : 'b-bad', 1)}</td>
+      <td><code>${b.priority}</code></td>
+      <td>${badge(b.reason, b.selected ? 'b-ok' : (b.reason === 'unhealthy' ? 'b-bad' : 'b-muted'))}</td>
+    </tr>`).join('');
+    const evRows = evList.map(ev => `<tr>
+      <td title="${esc(ev.timestamp)}"><code>${esc(relTime(ev.timestamp))}</code> <span class="muted sm">${esc(fmtLocal(ev.timestamp))}</span></td>
+      <td>${badge(ev.type, stateCls(ev.to), 1)}</td>
+      <td><code>${esc(ev.backend || '—')}</code></td>
+      <td>${ev.from || ev.to ? `<code>${esc(ev.from)}</code> &rarr; <code>${esc(ev.to)}</code>` : '—'}</td>
+      <td class="right"><button class="btn btn-ghost" data-at="${esc(ev.timestamp)}">Rewind &#8634;</button></td>
+    </tr>`).join('');
+
+    outEl.innerHTML = `
+      <div class="hero">
+        <div class="card-hdr">
+          <div class="row">
+            <strong><code>${esc(d.query.fqdn)}</code></strong> ${badge(d.query.type, 'b-accent')}
+            ${d.query.client_ip ? `<span class="muted">from <code>${esc(d.query.client_ip)}</code></span>` : ''}
+            ${d.query.as_of ? `<span title="${esc(d.query.as_of)}">${badge('Rewound: ' + fmtLocal(d.query.as_of), 'b-warn')}</span>` : badge('Live state', 'b-ok')}
+          </div>
+          <div class="row">
+            ${badge(d.result.rcode, d.result.rcode === 'NOERROR' ? 'b-ok' : 'b-bad', 1)}
+            ${badge('TTL ' + d.result.ttl + 's', 'b-muted')} ${badge('ECS /' + d.result.ecs_scope, 'b-muted')}
+          </div>
+        </div>
+        <div class="row muted">
+          Zone <code>${esc(d.match.zone)}</code> &middot; Record <code>${esc(d.match.record)}</code>${d.match.wildcard ? ' ' + badge('wildcard', 'b-accent') : ''} &middot; Mode <code>${esc(d.match.mode)}</code>
+          ${d.fallback.triggered ? '&middot; ' + badge('Fallback: ' + d.fallback.policy, 'b-warn') : ''}
+        </div>
+        ${geo ? `<div class="row muted" style="margin-top:8px">GeoIP: ${geo}</div>` : ''}
+        <div class="row" style="margin-top:12px">${ans}</div>
+      </div>
+      <div class="card"><h3 class="card-title">Decision Trace</h3><div class="steps">${steps || '<div class="muted">No trace steps.</div>'}</div></div>
+      <div class="card"><h3 class="card-title">Evaluated Backends</h3><table><thead><tr><th>Address</th><th>Admin</th><th>Health</th><th>Priority</th><th>Decision</th></tr></thead><tbody>${bRows}</tbody></table></div>
+      <div class="card">
+        <div class="card-hdr"><h3 class="card-title">Recent State Transitions</h3><span class="muted">Click Rewind to replay routing at that exact moment</span></div>
+        ${evRows ? `<table><thead><tr><th>When</th><th>Event</th><th>Backend</th><th>Transition</th><th></th></tr></thead><tbody>${evRows}</tbody></table>` : '<div class="empty">No state transitions recorded yet for this record.</div>'}
+      </div>`;
+    outEl.querySelectorAll('[data-at]').forEach(b => b.onclick = () => { setAtISO(b.dataset.at); runExplain(); });
+  } catch (e) {
+    errEl.textContent = e.message; errEl.style.display = 'block'; outEl.innerHTML = '';
+  }
+}
+
+document.querySelectorAll('.nav-pills button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+$('btn-theme').onclick = () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; store('gslb_theme', t); };
+const savedTheme = store('gslb_theme'); if (savedTheme === 'dark' || savedTheme === 'light') document.documentElement.dataset.theme = savedTheme;
+
+$('ex-when').onchange = e => { const c = e.target.value === 'custom'; $('ex-custom-wrap').style.display = c ? 'flex' : 'none'; if (!c && $('ex-fqdn').value.trim()) runExplain(); };
+$('ex-custom').onchange = () => { if ($('ex-fqdn').value.trim()) runExplain(); };
+$('ex-form').onsubmit = e => { e.preventDefault(); runExplain(); };
+$('btn-refresh').onclick = loadOverview;
+
+const resetOv = () => { page = 1; if (cache) renderOverview(cache); };
+['ov-filter', 'ov-zone', 'ov-status', 'ov-size'].forEach(id => $(id).addEventListener(id === 'ov-filter' ? 'input' : 'change', resetOv));
+
+const autoSel = $('auto-refresh');
+autoSel.onchange = () => setAutoRefresh(autoSel.value);
+const savedAuto = store('gslb_auto_refresh'); if (savedAuto) { autoSel.value = savedAuto; setAutoRefresh(savedAuto); }
+
+loadOverview();
+</script>
+</body>
+</html>

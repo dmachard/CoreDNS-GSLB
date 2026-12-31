@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coredns/coredns/plugin"
@@ -44,6 +45,7 @@ type GSLB struct {
 	GeoIPCityDB               *geoip2.Reader // Loaded MaxMind DB (city)
 	GeoIPASNDB                *geoip2.Reader // Loaded MaxMind DB (ASN)
 	APIEnable                 bool           // Enable/disable API HTTP server
+	APIUIEnable               bool           // Enable/disable embedded operations UI at /ui
 	APICertPath               string         // TLS certificate path for API
 	APIKeyPath                string         // TLS key path for API
 	APIListenAddr             string         // API listen address (default 0.0.0.0)
@@ -68,6 +70,11 @@ type GSLB struct {
 	StatePersistPath     string
 	StatePersistInterval string
 	StateMaxAge          string
+
+	EventsMaxSize  int
+	eventsDisabled bool
+	eventsOnce     sync.Once
+	events         atomic.Pointer[eventRing]
 
 	statePersistCancel context.CancelFunc
 }
@@ -102,6 +109,8 @@ func (g *GSLB) updateRecords(ctx context.Context, newGSLB *GSLB) {
 			if !exists {
 				newRecord.Fqdn = fqdn
 				newRecord.Zone = zone
+				// Wire backend state-change callbacks into GSLB's event ring buffer
+				g.attachEventCallbacks(newRecord)
 				g.Records[zone][fqdn] = newRecord
 				log.Infof("Added new record for zone %s: %s", zone, fqdn)
 				newRecord.updateRecordHealthStatus()
@@ -111,9 +120,13 @@ func (g *GSLB) updateRecords(ctx context.Context, newGSLB *GSLB) {
 			} else {
 				log.Infof("Reloading record %s in zone %s", fqdn, zone)
 				oldRecord.updateRecord(newRecord)
+				// Ensure any newly added backends also emit state-change events
+				g.attachEventCallbacks(oldRecord)
 				oldRecord.updateRecordHealthStatus()
 			}
 		}
+		// Record the zone reload in the state transition ring buffer
+		g.RecordEvent(StateEvent{Type: "config_reload", Record: zone})
 		// Remove records from old zone that are no longer present in newGSLB.Records
 		for fqdn := range oldRecords {
 			if _, exists := newRecords[fqdn]; !exists {
@@ -188,7 +201,8 @@ func (g *GSLB) initializeRecordsFromFiles(ctx context.Context, zoneFiles map[str
 					record.mutex.Unlock()
 				}
 
-				// Initialize health status for existing record
+				// Wire backend state-change callbacks and initialize health status for existing record
+				g.attachEventCallbacks(record)
 				record.updateRecordHealthStatus()
 				go record.scrapeBackends(recordCtx, g)
 			}

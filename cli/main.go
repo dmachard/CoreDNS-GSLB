@@ -111,6 +111,14 @@ func main() {
 		cfg := parseCorefile()
 		api := apiURL(cfg)
 		statusCmd(api, cfg)
+	case "explain":
+		cfg := parseCorefile()
+		api := apiURL(cfg)
+		os.Exit(runExplainCmd(os.Args[2:], api, cfg, os.Stdout, os.Stderr))
+	case "events":
+		cfg := parseCorefile()
+		api := apiURL(cfg)
+		os.Exit(runEventsCmd(os.Args[2:], api, cfg, os.Stdout, os.Stderr))
 	case "validate":
 		validateCmd(os.Args[2:])
 	default:
@@ -126,6 +134,8 @@ Commands:
   backends enable   [--tags tag1,tag2] [--address addr] [--location loc]
   backends disable  [--tags tag1,tag2] [--address addr] [--location loc]
   status
+  explain           <fqdn> [--client-ip ip] [--type A] [--at RFC3339|-15m] [--json]
+  events            [--record fqdn] [--since 1h] [--limit 50] [--json]
   validate          <config.yml> [--strict]
 `)
 }

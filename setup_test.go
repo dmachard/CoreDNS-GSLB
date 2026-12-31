@@ -927,3 +927,46 @@ func TestFindZoneByFile_NotFound(t *testing.T) {
 	// Not found
 	assert.Equal(t, "", findZoneByFile(g, "/path/to/invalid.yml"))
 }
+
+func TestSetupGSLB_APIUIEnableAndEventsMaxSize(t *testing.T) {
+	tmpDir := t.TempDir()
+	zoneFile := filepath.Join(tmpDir, "db.example.com.yml")
+	zoneYAML := `records:
+  app.example.com.:
+    mode: failover
+    backends:
+      - address: 10.0.0.1
+        assume_healthy: true
+`
+	assert.NoError(t, os.WriteFile(zoneFile, []byte(zoneYAML), 0644))
+
+	t.Run("disable-ui-and-custom-events-size", func(t *testing.T) {
+		c := caddy.NewTestController("dns", `gslb {
+			zone example.com. `+zoneFile+`
+			api_enable false
+			api_ui_enable false
+			events_max_size 1000
+		}`)
+		assert.NoError(t, setup(c))
+	})
+
+	t.Run("disable-events-ring", func(t *testing.T) {
+		c := caddy.NewTestController("dns", `gslb {
+			zone example.com. `+zoneFile+`
+			api_enable false
+			api_ui_enable true
+			events_max_size 0
+		}`)
+		assert.NoError(t, setup(c))
+	})
+
+	t.Run("invalid-events-max-size", func(t *testing.T) {
+		c := caddy.NewTestController("dns", `gslb {
+			zone example.com. `+zoneFile+`
+			events_max_size -5
+		}`)
+		err := setup(c)
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid value for events_max_size")
+	})
+}
