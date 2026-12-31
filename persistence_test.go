@@ -352,16 +352,14 @@ func TestStartStatePersistLoop_Execution(t *testing.T) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	g.StartStatePersistLoop(ctx)
+	done := g.StartStatePersistLoop(ctx)
 
 	// Wait for loop to tick at least once and write to file
 	time.Sleep(100 * time.Millisecond)
 
-	// Cancel context to stop loop and trigger shutdown save
+	// Cancel context to stop loop and wait for shutdown save to finish
 	cancel()
-
-	// Wait a bit to ensure shutdown finish
-	time.Sleep(50 * time.Millisecond)
+	<-done
 
 	// Verify file was written
 	_, err := os.Stat(statePath)
@@ -381,13 +379,16 @@ func TestStartStatePersistLoop_DisabledAndInvalidInterval(t *testing.T) {
 	g := &GSLB{
 		StatePersistEnable: false,
 	}
-	ctx := context.Background()
-	g.StartStatePersistLoop(ctx) // should return instantly
+	<-g.StartStatePersistLoop(context.Background()) // should be closed immediately
 
 	// If invalid interval, should fallback to default 30s
+	ctx, cancel := context.WithCancel(context.Background())
 	g2 := &GSLB{
 		StatePersistEnable:   true,
+		StatePersistPath:     filepath.Join(t.TempDir(), "state.json"),
 		StatePersistInterval: "invalid-duration",
 	}
-	g2.StartStatePersistLoop(ctx)
+	done := g2.StartStatePersistLoop(ctx)
+	cancel()
+	<-done
 }

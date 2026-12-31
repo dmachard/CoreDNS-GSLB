@@ -41,7 +41,14 @@ type Backend struct {
 	Fall                 int                  `yaml:"fall" default:"3"`
 	consecutiveSuccesses int
 	consecutiveFailures  int
+	onStateChange        func(StateEvent)
 	mutex                sync.RWMutex
+}
+
+func (b *Backend) setOnStateChange(fn func(StateEvent)) {
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	b.onStateChange = fn
 }
 
 func (b *Backend) Lock() {
@@ -341,8 +348,23 @@ func (b *Backend) updateBackend(newBackend BackendInterface) {
 	}
 
 	if b.Enable != newBackend.IsEnabled() {
+		oldEnable := b.Enable
 		log.Infof("[%s] backend %s updated, enable changed from %v to %v", b.Fqdn, b.Address, b.Enable, newBackend.IsEnabled())
 		b.Enable = newBackend.IsEnabled()
+		// Record admin enable/disable transition in GSLB's event ring buffer (used by /api/events and explain --at rewind)
+		if b.onStateChange != nil {
+			from, to := "disabled", "enabled"
+			if oldEnable {
+				from, to = "enabled", "disabled"
+			}
+			b.onStateChange(StateEvent{
+				Type:    "enable_change",
+				Record:  b.Fqdn,
+				Backend: b.Address,
+				From:    from,
+				To:      to,
+			})
+		}
 	}
 
 	if b.AssumeHealthy != newBackend.GetAssumeHealthy() {
@@ -530,11 +552,32 @@ func (b *Backend) ApplyHealthCheckResult(alive bool) {
 		}
 	}
 
-	// Log backend health changes with higher log level
+	// Log backend health changes with higher log level and capture event to emit after unlocking b.mutex
+	var ev *StateEvent
+	var cb func(StateEvent)
 	if b.Alive != oldAlive {
 		log.Infof("[%s] backend status change [address=%s]: alive changed from %v to %v", b.Fqdn, b.Address, oldAlive, b.Alive)
+		if b.onStateChange != nil {
+			from, to := statusUnhealthy, statusHealthy
+			if oldAlive {
+				from, to = statusHealthy, statusUnhealthy
+			}
+			cb = b.onStateChange
+			ev = &StateEvent{
+				Type:    "health_change",
+				Record:  b.Fqdn,
+				Backend: b.Address,
+				From:    from,
+				To:      to,
+			}
+		}
 	}
 	b.mutex.Unlock()
+
+	// Notify GSLB's event ring buffer outside b.mutex to avoid lock ordering issues
+	if cb != nil && ev != nil {
+		cb(*ev)
+	}
 }
 
 func (b *Backend) IsHealthy() bool {

@@ -38,6 +38,10 @@ gslbctl <command> [options]
   Disable backends by tags, address prefix, or location.
 - `status`  
   Show the current GSLB status (all records and backends).
+- `explain <fqdn> [--client-ip ip] [--type A] [--at RFC3339|-15m] [--json]`  
+  Simulate DNS routing in dry-run mode and display the decision trace (GeoIP lookup, backend filtering, fallback policy, and final answer). Use `--at` to rewind state transition events to a past timestamp.
+- `events [--record fqdn] [--since 1h] [--limit 50] [--json]`  
+  Display recent backend health, enable/disable, and config reload transitions.
 - `validate <config.yml> [--strict]`  
   Offline validation of a zone configuration file. If `--strict` is enabled, any warnings will cause validation to fail (returning exit code 1).
 
@@ -98,4 +102,56 @@ Example output (if backends are affected):
 ```
 ZONE                    RECORD                        BACKEND
 app-x.gslb.example.com. webapp.app-x.gslb.example.com. 172.16.0.10
+```
+
+Explain a routing decision for a client IP:
+```bash
+gslbctl explain webapp.app-x.gslb.example.com. --client-ip 192.0.2.10 --type A
+```
+Example output:
+```text
+Query:    webapp.app-x.gslb.example.com. (A) from 192.0.2.10
+Match:    zone=app-x.gslb.example.com. record=webapp.app-x.gslb.example.com. mode=failover
+
+Decision:
+  1. failover: selected 1 healthy backend(s) with lowest priority 1
+
+Backends:
+  ADDRESS      ENABLED  HEALTHY  PRIORITY  STATUS
+  172.16.0.10  true     true     1         selected
+  172.16.0.11  true     true     2         not_selected
+
+Result:   NOERROR  TTL=30  ECS=/0  -> [172.16.0.10]
+```
+
+Explain what GSLB would have returned 15 minutes ago:
+```bash
+gslbctl explain webapp.app-x.gslb.example.com. --client-ip 192.0.2.10 --at -15m
+```
+Example output:
+```text
+Query:    webapp.app-x.gslb.example.com. (A) from 192.0.2.10
+Match:    zone=app-x.gslb.example.com. record=webapp.app-x.gslb.example.com. mode=failover
+
+Decision:
+  1. time_machine: rewound 1 state event(s) back to 2026-12-31T12:15:00Z
+  2. failover: selected 1 healthy backend(s) with lowest priority 2
+
+Backends:
+  ADDRESS      ENABLED  HEALTHY  PRIORITY  STATUS
+  172.16.0.10  true     false    1         unhealthy
+  172.16.0.11  true     true     2         selected
+
+Result:   NOERROR  TTL=30  ECS=/0  -> [172.16.0.11]
+```
+
+List recent state transitions for a record:
+```bash
+gslbctl events --record webapp.app-x.gslb.example.com. --since 1h
+```
+Example output:
+```text
+TIMESTAMP                     TYPE           RECORD                          BACKEND      TRANSITION
+2026-12-31T12:20:04Z          health_change  webapp.app-x.gslb.example.com.  172.16.0.10  unhealthy -> healthy
+2026-12-31T12:12:31Z          health_change  webapp.app-x.gslb.example.com.  172.16.0.10  healthy -> unhealthy
 ```

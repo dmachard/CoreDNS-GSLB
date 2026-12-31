@@ -40,6 +40,7 @@ func setup(c *caddy.Controller) error {
 		UseEDNSCSubnet:            false,
 		HealthcheckIdleMultiplier: 10,
 		APIEnable:                 true,
+		APIUIEnable:               true,
 		APIListenAddr:             "0.0.0.0",
 		APIListenPort:             "8080",
 		RedisEnable:               false,
@@ -52,6 +53,7 @@ func setup(c *caddy.Controller) error {
 		StatePersistPath:          "/var/lib/coredns-gslb/state.json",
 		StatePersistInterval:      "30s",
 		StateMaxAge:               "60s",
+		EventsMaxSize:             defaultEventRingCapacity,
 	}
 
 	zoneFiles := make(map[string]string)
@@ -171,6 +173,16 @@ func setup(c *caddy.Controller) error {
 						g.APIEnable = false
 					} else {
 						g.APIEnable = true
+					}
+				case "api_ui_enable":
+					if !c.NextArg() {
+						return c.ArgErr()
+					}
+					val := c.Val()
+					if val == "false" || val == "0" {
+						g.APIUIEnable = false
+					} else {
+						g.APIUIEnable = true
 					}
 				case "api_tls_cert":
 					if !c.NextArg() {
@@ -303,6 +315,16 @@ func setup(c *caddy.Controller) error {
 						return fmt.Errorf("invalid value for state_max_age, expected duration format: %v", c.Val())
 					}
 					g.StateMaxAge = c.Val()
+				case "events_max_size":
+					if !c.NextArg() {
+						return c.ArgErr()
+					}
+					size, err := strconv.Atoi(c.Val())
+					if err != nil || size < 0 {
+						return fmt.Errorf("invalid value for events_max_size (must be >= 0): %v", c.Val())
+					}
+					g.EventsMaxSize = size
+					g.eventsDisabled = size == 0
 				default:
 					return c.Errf("unknown option for gslb: %s", c.Val())
 				}

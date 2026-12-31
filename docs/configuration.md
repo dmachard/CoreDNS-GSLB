@@ -33,12 +33,14 @@ gslb {
     
     # REST API Configuration
     api_enable true
+    api_ui_enable true
     api_tls_cert ""
     api_tls_key ""
     api_listen_addr 0.0.0.0
     api_listen_port 8080
     api_basic_user admin
     api_basic_pass secret
+    events_max_size 5000
 
     # Global Healthcheck Profiles Reference File
     healthcheck_profiles /etc/coredns/healthcheck_profiles.yml
@@ -86,12 +88,15 @@ gslb {
 
 ### REST API Options
 * **`api_enable <bool>`**: Enables or disables the REST API server (default: `true`).
+* **`api_ui_enable <bool>`**: Enables or disables the embedded operations web UI served at `/ui` when `api_enable` is `true` (default: `true`). Set to `false` to keep REST API endpoints (`/api/*`) active without exposing the HTML dashboard.
 * **`api_listen_addr <ip>`**: The bind IP address for the REST API server (default: `0.0.0.0`).
 * **`api_listen_port <port>`**: The bind port for the REST API server (default: `8080`).
 * **`api_tls_cert <path>`**: Path to the TLS certificate file (enables HTTPS if set with `api_tls_key`).
 * **`api_tls_key <path>`**: Path to the TLS private key file (enables HTTPS if set with `api_tls_cert`).
 * **`api_basic_user <username>`**: Username to enforce HTTP Basic Auth on API requests (optional).
 * **`api_basic_pass <password>`**: Password to enforce HTTP Basic Auth on API requests (optional).
+* **`events_max_size <number>`**: Maximum number of state transition events (`health_change`, `enable_change`, `config_reload`) kept in the bounded in-memory ring buffer used by `/api/events` and time-machine `explain --at` (default: `5000`, set to `0` to disable).
+  * **Memory footprint**: Lazily allocated on the first transition (~`130 B/event` fixed, never grows past capacity): `5000` ≈ **650 KB**, `20000` ≈ **2.5 MB**, `0` = **0 B** (disabled). Zero memory or CPU overhead on DNS resolution (`ServeDNS`).
 
 ### Reusable Profiles File
 * **`healthcheck_profiles <path>`**: Path to a YAML file containing global health check profiles shared across all zone files. See the [Health Checks Guide](healthchecks.md) for structure.

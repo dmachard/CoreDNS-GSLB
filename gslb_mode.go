@@ -17,7 +17,8 @@ import (
 var fqdnRegex = regexp.MustCompile(`^[a-zA-Z0-9][-a-zA-Z0-9]*(\.[a-zA-Z0-9][-a-zA-Z0-9]*)+\.?$`)
 
 // pickBackendWithFailover returns all healthy backends with the lowest priority.
-func (g *GSLB) pickBackendWithFailover(record *Record, recordType uint16) ([]string, error) {
+func (g *GSLB) pickBackendWithFailover(record *Record, recordType uint16, explains ...*explainTrace) ([]string, error) {
+	explain := activeExplain(explains)
 	sortedBackends := make([]BackendInterface, len(record.Backends))
 	copy(sortedBackends, record.Backends)
 	sort.Slice(sortedBackends, func(i, j int) bool {
@@ -35,7 +36,7 @@ func (g *GSLB) pickBackendWithFailover(record *Record, recordType uint16) ([]str
 				}
 				if backend.GetPriority() == minPriority {
 					healthyIPs = append(healthyIPs, ip)
-					IncBackendSelected(record.Fqdn, ip)
+					explain.selectBackend(record.Fqdn, ip)
 				} else {
 					break // stop at first higher priority
 				}
@@ -44,14 +45,17 @@ func (g *GSLB) pickBackendWithFailover(record *Record, recordType uint16) ([]str
 	}
 
 	if len(healthyIPs) == 0 {
+		explain.addStep("failover: no healthy compatible backends found")
 		return nil, fmt.Errorf("no healthy backends in failover mode for type %d", recordType)
 	}
 
+	explain.addStep("failover: selected %d healthy backend(s) with lowest priority %d", len(healthyIPs), minPriority)
 	return healthyIPs, nil
 }
 
 // pickBackendWithRoundRobin returns one healthy backend in round-robin order.
-func (g *GSLB) pickBackendWithRoundRobin(domain string, record *Record, recordType uint16) ([]string, error) {
+func (g *GSLB) pickBackendWithRoundRobin(domain string, record *Record, recordType uint16, explains ...*explainTrace) ([]string, error) {
+	explain := activeExplain(explains)
 	var index int
 	value, exists := g.RoundRobinIndex.Load(domain)
 	if exists {
@@ -69,18 +73,24 @@ func (g *GSLB) pickBackendWithRoundRobin(domain string, record *Record, recordTy
 	}
 
 	if len(healthyBackends) == 0 {
+		explain.addStep("roundrobin: no healthy compatible backends found")
 		return nil, fmt.Errorf("no healthy backends in round-robin mode for type %d", recordType)
 	}
 
-	selectedBackend := healthyBackends[index%len(healthyBackends)]
-	g.RoundRobinIndex.Store(domain, (index+1)%len(healthyBackends))
-	IncBackendSelected(record.Fqdn, selectedBackend.GetAddress())
+	selectedIdx := index % len(healthyBackends)
+	selectedBackend := healthyBackends[selectedIdx]
+	if !explain.isDryRun() {
+		g.RoundRobinIndex.Store(domain, (index+1)%len(healthyBackends))
+	}
+	explain.selectBackend(record.Fqdn, selectedBackend.GetAddress())
+	explain.addStep("roundrobin: index=%d/%d selected %s", selectedIdx, len(healthyBackends), selectedBackend.GetAddress())
 
 	return []string{selectedBackend.GetAddress()}, nil
 }
 
 // pickBackendWithRandom returns all healthy backends in random order.
-func (g *GSLB) pickBackendWithRandom(record *Record, recordType uint16) ([]string, error) {
+func (g *GSLB) pickBackendWithRandom(record *Record, recordType uint16, explains ...*explainTrace) ([]string, error) {
+	explain := activeExplain(explains)
 	healthyBackends := []BackendInterface{}
 	for _, backend := range record.Backends {
 		if backend.IsHealthy() {
@@ -92,6 +102,7 @@ func (g *GSLB) pickBackendWithRandom(record *Record, recordType uint16) ([]strin
 	}
 
 	if len(healthyBackends) == 0 {
+		explain.addStep("random: no healthy compatible backends found")
 		return nil, fmt.Errorf("no healthy backends in random mode for type %d", recordType)
 	}
 
@@ -105,14 +116,16 @@ func (g *GSLB) pickBackendWithRandom(record *Record, recordType uint16) ([]strin
 	addresses := []string{}
 	for _, backend := range healthyBackends {
 		addresses = append(addresses, backend.GetAddress())
-		IncBackendSelected(record.Fqdn, backend.GetAddress())
+		explain.selectBackend(record.Fqdn, backend.GetAddress())
 	}
 
+	explain.addStep("random: selected %d healthy backend(s)", len(addresses))
 	return addresses, nil
 }
 
 // pickBackendWithWeighted returns one healthy backend, selected proportionally to its weight.
-func (g *GSLB) pickBackendWithWeighted(record *Record, recordType uint16) ([]string, error) {
+func (g *GSLB) pickBackendWithWeighted(record *Record, recordType uint16, explains ...*explainTrace) ([]string, error) {
+	explain := activeExplain(explains)
 	var weightedBackends []BackendInterface
 	var totalWeight int
 	for _, backend := range record.Backends {
@@ -128,6 +141,7 @@ func (g *GSLB) pickBackendWithWeighted(record *Record, recordType uint16) ([]str
 		}
 	}
 	if len(weightedBackends) == 0 || totalWeight == 0 {
+		explain.addStep("weighted: no healthy backends with weight > 0")
 		return nil, fmt.Errorf("no healthy backends with weight > 0 for type %d", recordType)
 	}
 	// Roulette wheel selection
@@ -136,7 +150,8 @@ func (g *GSLB) pickBackendWithWeighted(record *Record, recordType uint16) ([]str
 	for _, backend := range weightedBackends {
 		cumulative += backend.GetWeight()
 		if randVal < cumulative {
-			IncBackendSelected(record.Fqdn, backend.GetAddress())
+			explain.selectBackend(record.Fqdn, backend.GetAddress())
+			explain.addStep("weighted: selected %s (weight %d/%d)", backend.GetAddress(), backend.GetWeight(), totalWeight)
 			return []string{backend.GetAddress()}, nil
 		}
 	}
@@ -145,7 +160,8 @@ func (g *GSLB) pickBackendWithWeighted(record *Record, recordType uint16) ([]str
 }
 
 // pickBackendWithGeoIP implements advanced GeoIP routing: country, city, ASN, custom location, with fallback to failover.
-func (g *GSLB) pickBackendWithGeoIP(record *Record, recordType uint16, clientIP net.IP) ([]string, error) {
+func (g *GSLB) pickBackendWithGeoIP(record *Record, recordType uint16, clientIP net.IP, explains ...*explainTrace) ([]string, error) {
+	explain := activeExplain(explains)
 	// 1. Geo hierarchy with city DB (city -> subdivision -> country -> continent)
 	if g.GeoIPCityDB != nil {
 		recordCity, err := g.GeoIPCityDB.City(clientIP)
@@ -154,8 +170,9 @@ func (g *GSLB) pickBackendWithGeoIP(record *Record, recordType uint16, clientIP 
 			clientLongitude := recordCity.Location.Longitude
 			if nearestIPs, ok := g.pickNearestBackendByCoordinates(record, recordType, clientLatitude, clientLongitude); ok {
 				for _, ip := range nearestIPs {
-					IncBackendSelected(record.Fqdn, ip)
+					explain.selectBackend(record.Fqdn, ip)
 				}
+				explain.addStep("geoip: city_db nearest coordinates -> %v", nearestIPs)
 				return nearestIPs, nil
 			}
 
@@ -214,18 +231,21 @@ func (g *GSLB) pickBackendWithGeoIP(record *Record, recordType uint16, clientIP 
 				switch {
 				case len(cityCountrySubdivisionIPs) > 0:
 					for _, ip := range cityCountrySubdivisionIPs {
-						IncBackendSelected(record.Fqdn, ip)
+						explain.selectBackend(record.Fqdn, ip)
 					}
+					explain.addStep("geoip: city_db matched city=%s subdivision=%s country=%s -> %v", cityName, subdivisionCode, countryCode, cityCountrySubdivisionIPs)
 					return cityCountrySubdivisionIPs, nil
 				case len(cityCountryIPs) > 0:
 					for _, ip := range cityCountryIPs {
-						IncBackendSelected(record.Fqdn, ip)
+						explain.selectBackend(record.Fqdn, ip)
 					}
+					explain.addStep("geoip: city_db matched city=%s country=%s -> %v", cityName, countryCode, cityCountryIPs)
 					return cityCountryIPs, nil
 				case len(cityOnlyIPs) > 0:
 					for _, ip := range cityOnlyIPs {
-						IncBackendSelected(record.Fqdn, ip)
+						explain.selectBackend(record.Fqdn, ip)
 					}
+					explain.addStep("geoip: city_db matched city=%s -> %v", cityName, cityOnlyIPs)
 					return cityOnlyIPs, nil
 				}
 			}
@@ -252,8 +272,9 @@ func (g *GSLB) pickBackendWithGeoIP(record *Record, recordType uint16, clientIP 
 				}
 				if len(subdivisionMatchedIPs) > 0 {
 					for _, ip := range subdivisionMatchedIPs {
-						IncBackendSelected(record.Fqdn, ip)
+						explain.selectBackend(record.Fqdn, ip)
 					}
+					explain.addStep("geoip: city_db matched subdivision=%s -> %v", subdivisionCode, subdivisionMatchedIPs)
 					return subdivisionMatchedIPs, nil
 				}
 			}
@@ -275,8 +296,9 @@ func (g *GSLB) pickBackendWithGeoIP(record *Record, recordType uint16, clientIP 
 				}
 				if len(countryMatchedIPs) > 0 {
 					for _, ip := range countryMatchedIPs {
-						IncBackendSelected(record.Fqdn, ip)
+						explain.selectBackend(record.Fqdn, ip)
 					}
+					explain.addStep("geoip: city_db matched country=%s -> %v", countryCode, countryMatchedIPs)
 					return countryMatchedIPs, nil
 				}
 			}
@@ -294,11 +316,13 @@ func (g *GSLB) pickBackendWithGeoIP(record *Record, recordType uint16, clientIP 
 				}
 				if len(continentMatchedIPs) > 0 {
 					for _, ip := range continentMatchedIPs {
-						IncBackendSelected(record.Fqdn, ip)
+						explain.selectBackend(record.Fqdn, ip)
 					}
+					explain.addStep("geoip: city_db matched continent=%s -> %v", continentCode, continentMatchedIPs)
 					return continentMatchedIPs, nil
 				}
 			}
+			explain.addStep("geoip: city_db no healthy match (city=%s subdivision=%s country=%s continent=%s)", cityName, subdivisionCode, countryCode, continentCode)
 		}
 	}
 
@@ -324,8 +348,9 @@ func (g *GSLB) pickBackendWithGeoIP(record *Record, recordType uint16, clientIP 
 			}
 			if len(matchedIPs) > 0 {
 				for _, ip := range matchedIPs {
-					IncBackendSelected(record.Fqdn, ip)
+					explain.selectBackend(record.Fqdn, ip)
 				}
+				explain.addStep("geoip: country_db matched country=%s -> %v", countryCode, matchedIPs)
 				return matchedIPs, nil
 			}
 
@@ -341,10 +366,12 @@ func (g *GSLB) pickBackendWithGeoIP(record *Record, recordType uint16, clientIP 
 			}
 			if len(matchedIPs) > 0 {
 				for _, ip := range matchedIPs {
-					IncBackendSelected(record.Fqdn, ip)
+					explain.selectBackend(record.Fqdn, ip)
 				}
+				explain.addStep("geoip: country_db matched continent=%s -> %v", continentCode, matchedIPs)
 				return matchedIPs, nil
 			}
+			explain.addStep("geoip: country_db no healthy match (country=%s continent=%s)", countryCode, continentCode)
 		}
 	}
 
@@ -358,14 +385,16 @@ func (g *GSLB) pickBackendWithGeoIP(record *Record, recordType uint16, clientIP 
 				if backend.IsHealthy() && backend.IsEnabled() && isAddressTypeCompatible(backend.GetAddress(), recordType) {
 					if backend.GetASN() == asn {
 						matchedIPs = append(matchedIPs, backend.GetAddress())
-						IncBackendSelected(record.Fqdn, backend.GetAddress())
+						explain.selectBackend(record.Fqdn, backend.GetAddress())
 						break
 					}
 				}
 			}
 			if len(matchedIPs) > 0 {
+				explain.addStep("geoip: asn_db matched asn=%s -> %v", asn, matchedIPs)
 				return matchedIPs, nil
 			}
+			explain.addStep("geoip: asn_db no healthy match (asn=%s)", asn)
 		}
 	}
 
@@ -379,14 +408,16 @@ func (g *GSLB) pickBackendWithGeoIP(record *Record, recordType uint16, clientIP 
 
 	if len(locationMapIPNet) > 0 {
 		var matchedIPs []string
+		var matchedLocation string
 		for _, backend := range record.Backends {
 			if backend.IsHealthy() && backend.IsEnabled() && isAddressTypeCompatible(backend.GetAddress(), recordType) {
 				loc := backend.GetLocation()
 				for _, entry := range locationMapIPNet {
 					if entry.IPNet.Contains(clientIP) {
+						matchedLocation = entry.Location
 						if loc == entry.Location {
 							matchedIPs = append(matchedIPs, backend.GetAddress())
-							IncBackendSelected(record.Fqdn, backend.GetAddress())
+							explain.selectBackend(record.Fqdn, backend.GetAddress())
 							break
 						}
 						break
@@ -395,12 +426,15 @@ func (g *GSLB) pickBackendWithGeoIP(record *Record, recordType uint16, clientIP 
 			}
 		}
 		if len(matchedIPs) > 0 {
+			explain.addStep("geoip: custom location_map matched location=%s -> %v", matchedLocation, matchedIPs)
 			return matchedIPs, nil
 		}
+		explain.addStep("geoip: custom location_map no healthy match")
 	}
 
 	// 5. Fallback: failover (priority order)
-	return g.pickBackendWithFailover(record, recordType)
+	explain.addStep("geoip: falling back to failover")
+	return g.pickBackendWithFailover(record, recordType, explain)
 }
 
 func isAddressTypeCompatible(ip string, recordType uint16) bool {
@@ -518,7 +552,8 @@ func (g *GSLB) getClientGeoInfo(clientIP net.IP) (*clientGeoInfo, error) {
 	return nil, fmt.Errorf("no geoip database or no match")
 }
 
-func (g *GSLB) pickBackendWithFailoverFromSubset(backends []BackendInterface, recordType uint16, fqdn string) ([]string, error) {
+func (g *GSLB) pickBackendWithFailoverFromSubset(backends []BackendInterface, recordType uint16, fqdn string, explains ...*explainTrace) ([]string, error) {
+	explain := activeExplain(explains)
 	sortedBackends := make([]BackendInterface, len(backends))
 	copy(sortedBackends, backends)
 	sort.Slice(sortedBackends, func(i, j int) bool {
@@ -536,7 +571,7 @@ func (g *GSLB) pickBackendWithFailoverFromSubset(backends []BackendInterface, re
 				}
 				if backend.GetPriority() == minPriority {
 					healthyIPs = append(healthyIPs, ip)
-					IncBackendSelected(fqdn, ip)
+					explain.selectBackend(fqdn, ip)
 				} else {
 					break // stop at first higher priority
 				}
@@ -548,10 +583,12 @@ func (g *GSLB) pickBackendWithFailoverFromSubset(backends []BackendInterface, re
 		return nil, fmt.Errorf("no healthy backends in subset for type %d", recordType)
 	}
 
+	explain.addStep("subset_failover: selected %d healthy backend(s) with priority %d", len(healthyIPs), minPriority)
 	return healthyIPs, nil
 }
 
-func (g *GSLB) pickBackendWithGeoIPAffinity(record *Record, recordType uint16, clientIP net.IP) ([]string, error) {
+func (g *GSLB) pickBackendWithGeoIPAffinity(record *Record, recordType uint16, clientIP net.IP, explains ...*explainTrace) ([]string, error) {
+	explain := activeExplain(explains)
 	var candidates []BackendInterface
 
 	// Step 1: Subnet Pinning
@@ -580,6 +617,13 @@ func (g *GSLB) pickBackendWithGeoIPAffinity(record *Record, recordType uint16, c
 				}
 			}
 		}
+		if len(candidates) > 0 {
+			explain.addStep("subnet_pinning: matched location=%s (%d healthy candidate(s))", matchedLocation, len(candidates))
+		} else {
+			explain.addStep("subnet_pinning: matched location=%s (0 healthy candidates)", matchedLocation)
+		}
+	} else if len(locationMapIPNet) > 0 {
+		explain.addStep("subnet_pinning: no match")
 	}
 
 	// Step 2: Geo Hierarchy Narrowing
@@ -606,6 +650,9 @@ func (g *GSLB) pickBackendWithGeoIPAffinity(record *Record, recordType uint16, c
 						}
 					}
 				}
+				if len(candidates) > 0 {
+					explain.addStep("geo_narrowing: matched city=%s (%d healthy candidate(s))", geo.City, len(candidates))
+				}
 			}
 
 			// Subdivision level
@@ -619,6 +666,9 @@ func (g *GSLB) pickBackendWithGeoIPAffinity(record *Record, recordType uint16, c
 							candidates = append(candidates, backend)
 						}
 					}
+				}
+				if len(candidates) > 0 {
+					explain.addStep("geo_narrowing: matched subdivision=%s (%d healthy candidate(s))", geo.Subdivision, len(candidates))
 				}
 			}
 
@@ -634,6 +684,9 @@ func (g *GSLB) pickBackendWithGeoIPAffinity(record *Record, recordType uint16, c
 						}
 					}
 				}
+				if len(candidates) > 0 {
+					explain.addStep("geo_narrowing: matched country=%s (%d healthy candidate(s))", geo.Country, len(candidates))
+				}
 			}
 
 			// Continent level
@@ -645,6 +698,13 @@ func (g *GSLB) pickBackendWithGeoIPAffinity(record *Record, recordType uint16, c
 						}
 					}
 				}
+				if len(candidates) > 0 {
+					explain.addStep("geo_narrowing: matched continent=%s (%d healthy candidate(s))", geo.Continent, len(candidates))
+				}
+			}
+
+			if len(candidates) == 0 {
+				explain.addStep("geo_narrowing: no healthy match (city=%s subdivision=%s country=%s continent=%s)", geo.City, geo.Subdivision, geo.Country, geo.Continent)
 			}
 		}
 	}
@@ -657,12 +717,13 @@ func (g *GSLB) pickBackendWithGeoIPAffinity(record *Record, recordType uint16, c
 		if geo != nil && geo.Latitude != nil && geo.Longitude != nil {
 			if nearestIPs, ok := g.pickNearestBackendFromSubset(candidates, recordType, *geo.Latitude, *geo.Longitude); ok {
 				for _, ip := range nearestIPs {
-					IncBackendSelected(record.Fqdn, ip)
+					explain.selectBackend(record.Fqdn, ip)
 				}
+				explain.addStep("distance_pick: selected nearest in affinity subset -> %v", nearestIPs)
 				return nearestIPs, nil
 			}
 		}
-		ips, err := g.pickBackendWithFailoverFromSubset(candidates, recordType, record.Fqdn)
+		ips, err := g.pickBackendWithFailoverFromSubset(candidates, recordType, record.Fqdn, explain)
 		if err == nil && len(ips) > 0 {
 			return ips, nil
 		}
@@ -675,13 +736,15 @@ func (g *GSLB) pickBackendWithGeoIPAffinity(record *Record, recordType uint16, c
 	if geo != nil && geo.Latitude != nil && geo.Longitude != nil {
 		if nearestIPs, ok := g.pickNearestBackendByCoordinates(record, recordType, *geo.Latitude, *geo.Longitude); ok {
 			for _, ip := range nearestIPs {
-				IncBackendSelected(record.Fqdn, ip)
+				explain.selectBackend(record.Fqdn, ip)
 			}
+			explain.addStep("global_fallback: selected nearest by coordinates -> %v", nearestIPs)
 			return nearestIPs, nil
 		}
 	}
 
-	return g.pickBackendWithFailover(record, recordType)
+	explain.addStep("global_fallback: falling back to failover")
+	return g.pickBackendWithFailover(record, recordType, explain)
 }
 
 func haversineDistanceRad(lat1Rad, lon1Rad, lat2Rad, lon2Rad float64) float64 {
@@ -698,8 +761,10 @@ func haversineDistanceRad(lat1Rad, lon1Rad, lat2Rad, lon2Rad float64) float64 {
 }
 
 // pickBackendWithHash returns one healthy backend consistently based on the client's IP.
-func (g *GSLB) pickBackendWithHash(record *Record, recordType uint16, clientIP net.IP) ([]string, error) {
+func (g *GSLB) pickBackendWithHash(record *Record, recordType uint16, clientIP net.IP, explains ...*explainTrace) ([]string, error) {
+	explain := activeExplain(explains)
 	if len(clientIP) == 0 {
+		explain.addStep("ip-hash: no client IP provided")
 		return nil, fmt.Errorf("no client IP provided for hash mode")
 	}
 
@@ -714,6 +779,7 @@ func (g *GSLB) pickBackendWithHash(record *Record, recordType uint16, clientIP n
 	}
 
 	if len(healthyBackends) == 0 {
+		explain.addStep("ip-hash: no healthy compatible backends found")
 		return nil, fmt.Errorf("no healthy backends in hash mode for type %d", recordType)
 	}
 
@@ -728,7 +794,8 @@ func (g *GSLB) pickBackendWithHash(record *Record, recordType uint16, clientIP n
 	index := int(hashVal) % len(healthyBackends)
 
 	selectedBackend := healthyBackends[index]
-	IncBackendSelected(record.Fqdn, selectedBackend.GetAddress())
+	explain.selectBackend(record.Fqdn, selectedBackend.GetAddress())
+	explain.addStep("ip-hash: client=%s index=%d/%d selected %s", clientIP.String(), index, len(healthyBackends), selectedBackend.GetAddress())
 
 	return []string{selectedBackend.GetAddress()}, nil
 }

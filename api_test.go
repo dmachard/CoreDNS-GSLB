@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 )
 
@@ -654,4 +655,150 @@ func TestAPI_BulkSetBackendEnable_RaceCondition(t *testing.T) {
 
 	assert.True(t, euEnabled, "dc-eu backend should be enabled")
 	assert.True(t, usEnabled, "dc-us backend should be enabled")
+}
+
+func TestHandleExplain_HTTP(t *testing.T) {
+	b1 := &Backend{Address: "10.0.0.1", Enable: true, Alive: true}
+	rec := &Record{
+		Fqdn:      "api.example.org.",
+		Mode:      "ip-hash",
+		RecordTTL: 30,
+		Backends:  []BackendInterface{b1},
+	}
+	g := &GSLB{
+		APIBasicUser: "admin",
+		APIBasicPass: "secret",
+		Records: map[string]map[string]*Record{
+			"example.org.": {"api.example.org.": rec},
+		},
+	}
+	mux := http.NewServeMux()
+	g.RegisterAPIHandlers(mux)
+
+	t.Run("unauthorized", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/explain?fqdn=api.example.org.", nil)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+	})
+
+	t.Run("method-not-allowed", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/api/explain?fqdn=api.example.org.", nil)
+		req.SetBasicAuth("admin", "secret")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusMethodNotAllowed, w.Code)
+	})
+
+	t.Run("missing-fqdn", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/explain", nil)
+		req.SetBasicAuth("admin", "secret")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
+	t.Run("invalid-ip", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/explain?fqdn=api.example.org.&client_ip=notanip", nil)
+		req.SetBasicAuth("admin", "secret")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
+	t.Run("invalid-type", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/explain?fqdn=api.example.org.&type=MX", nil)
+		req.SetBasicAuth("admin", "secret")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
+	t.Run("not-found", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/explain?fqdn=missing.example.org.&client_ip=192.0.2.1", nil)
+		req.SetBasicAuth("admin", "secret")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusNotFound, w.Code)
+	})
+
+	t.Run("success", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/explain?fqdn=api.example.org.&client_ip=192.0.2.1&type=A", nil)
+		req.SetBasicAuth("admin", "secret")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+
+		var out ExplainResult
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+		assert.Equal(t, "api.example.org.", out.Query.Fqdn)
+		assert.Equal(t, []string{"10.0.0.1"}, out.Result.Answers)
+	})
+}
+
+func TestHandleEvents_AndExplainAt_HTTP(t *testing.T) {
+	b1 := &Backend{Fqdn: "app.example.org.", Address: "10.0.0.1", Priority: 1, Enable: true, Alive: true}
+	rec := &Record{Fqdn: "app.example.org.", Mode: "failover", RecordTTL: 30, Backends: []BackendInterface{b1}}
+	g := &GSLB{
+		APIBasicUser: "admin",
+		APIBasicPass: "secret",
+		Records:      map[string]map[string]*Record{"example.org.": {"app.example.org.": rec}},
+	}
+	g.RecordEvent(StateEvent{
+		Timestamp: time.Now().UTC().Add(-2 * time.Minute),
+		Type:      "health_change",
+		Record:    "app.example.org.",
+		Backend:   "10.0.0.1",
+		From:      "unhealthy",
+		To:        "healthy",
+	})
+
+	mux := http.NewServeMux()
+	g.RegisterAPIHandlers(mux)
+
+	t.Run("events-list", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/events?record=app.example.org.&since=10m&limit=10", nil)
+		req.SetBasicAuth("admin", "secret")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+
+		var payload struct {
+			Count  int          `json:"count"`
+			Events []StateEvent `json:"events"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &payload))
+		assert.Equal(t, 1, payload.Count)
+		assert.Equal(t, "10.0.0.1", payload.Events[0].Backend)
+	})
+
+	t.Run("events-bad-limit", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/events?limit=-5", nil)
+		req.SetBasicAuth("admin", "secret")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
+	t.Run("explain-relative-at", func(t *testing.T) {
+		// 5m ago, 10.0.0.1 was unhealthy -> fail-open triggers
+		req := httptest.NewRequest(http.MethodGet, "/api/explain?fqdn=app.example.org.&client_ip=192.0.2.1&at=-5m", nil)
+		req.SetBasicAuth("admin", "secret")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+
+		var out ExplainResult
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
+		assert.True(t, out.Fallback.Triggered)
+		assert.NotNil(t, out.Query.AsOf)
+	})
+
+	t.Run("explain-invalid-at", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/explain?fqdn=app.example.org.&at=notadate", nil)
+		req.SetBasicAuth("admin", "secret")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
 }

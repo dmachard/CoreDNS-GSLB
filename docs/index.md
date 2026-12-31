@@ -9,7 +9,31 @@ hide:
 
 <div class="hero-card">
   <div class="hero-title">CoreDNS-GSLB</div>
-  <p style="font-size: 1.1rem; max-width: 820px; margin: 0.5rem auto 1.5rem auto; line-height: 1.6;">
+  <div style="display: flex; justify-content: center; margin: 0.3rem 0 0.2rem 0;">
+    <svg width="48" height="48" viewBox="0 0 70 70" aria-hidden="true">
+      <defs>
+        <linearGradient id="heroGslbDot" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#FB923C"/>
+          <stop offset="100%" stop-color="#EA580C"/>
+        </linearGradient>
+      </defs>
+      <g fill="none" stroke="currentColor" stroke-linecap="round">
+        <ellipse cx="35" cy="25" rx="25" ry="5" stroke-width="1.6" opacity=".65"/>
+        <ellipse cx="35" cy="35" rx="30" ry="3" stroke-width="2" opacity=".8"/>
+        <ellipse cx="35" cy="45" rx="25" ry="5" stroke-width="1.6" opacity=".65"/>
+        <ellipse cx="35" cy="35" rx="8" ry="30" stroke-width="1.6" opacity=".55"/>
+        <ellipse cx="35" cy="35" rx="18" ry="30" stroke-width="1.2" opacity=".45"/>
+        <circle cx="35" cy="35" r="30" stroke-width="1.8" opacity=".75"/>
+      </g>
+      <circle cx="20" cy="25" r="4" fill="none" stroke="#EA580C" stroke-width="1.6"><animate attributeName="r" values="4;11" dur="2s" repeatCount="indefinite"/><animate attributeName="opacity" values=".8;0" dur="2s" repeatCount="indefinite"/></circle>
+      <circle cx="20" cy="25" r="4" fill="url(#heroGslbDot)"><animate attributeName="r" values="3.5;6;3.5" dur="2s" repeatCount="indefinite"/></circle>
+      <circle cx="45" cy="30" r="4" fill="none" stroke="#EA580C" stroke-width="1.6"><animate attributeName="r" values="4;11" dur="2s" begin="0.6s" repeatCount="indefinite"/><animate attributeName="opacity" values=".8;0" dur="2s" begin="0.6s" repeatCount="indefinite"/></circle>
+      <circle cx="45" cy="30" r="4" fill="url(#heroGslbDot)"><animate attributeName="r" values="3.5;6;3.5" dur="2s" begin="0.6s" repeatCount="indefinite"/></circle>
+      <circle cx="35" cy="50" r="4" fill="none" stroke="#EA580C" stroke-width="1.6"><animate attributeName="r" values="4;11" dur="2s" begin="1.2s" repeatCount="indefinite"/><animate attributeName="opacity" values=".8;0" dur="2s" begin="1.2s" repeatCount="indefinite"/></circle>
+      <circle cx="35" cy="50" r="4" fill="url(#heroGslbDot)"><animate attributeName="r" values="3.5;6;3.5" dur="2s" begin="1.2s" repeatCount="indefinite"/></circle>
+    </svg>
+  </div>
+  <p style="font-size: 1rem; max-width: 780px; margin: 0.35rem auto 1rem auto; line-height: 1.5;">
     An open-source Global Server Load Balancing (GSLB) plugin for CoreDNS. Efficient routing for VMs, bare-metal, and hybrid clouds.
   </p>
   <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
@@ -55,6 +79,13 @@ hide:
   </a>
 </div>
 
+## Explain Console
+
+<div class="feature-box" style="text-align: center; padding: 1.25rem; margin-bottom: 2rem;">
+  <p style="margin-top: 0;">Inspect live zones and backends, simulate DNS routing decisions in dry-run mode, and rewind state transitions in one click.</p>
+  <img src="ui_demo.gif" alt="CoreDNS-GSLB Operations UI — Overview &amp; Explain" style="border-radius: 10px; max-width: 100%; border: 1px solid rgba(148,163,184,0.2);"/>
+</div>
+
 ## Where to Start?
 
 <div class="grid-container" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));">
@@ -71,8 +102,8 @@ hide:
     <p>Build robust healthcheck profiles for your endpoints.</p>
   </a>
   <a href="api/" class="feature-box step-box" style="text-decoration: none; color: inherit; display: block;">
-    <h3>REST API</h3>
-    <p>Dynamically enable/disable backends via REST endpoints.</p>
+    <h3>REST API &amp; Ops UI</h3>
+    <p>Manage backends, simulate routing with explain/time-machine, inspect events, or open the embedded /ui dashboard.</p>
   </a>
 </div>
 

@@ -152,10 +152,13 @@ func (g *GSLB) LoadState() error {
 	return nil
 }
 
-// StartStatePersistLoop starts the periodic state saving background loop.
-func (g *GSLB) StartStatePersistLoop(ctx context.Context) {
+// StartStatePersistLoop starts the periodic state saving background loop
+// and returns a channel that is closed once the loop has exited.
+func (g *GSLB) StartStatePersistLoop(ctx context.Context) <-chan struct{} {
+	done := make(chan struct{})
 	if !g.StatePersistEnable || g.RedisEnable {
-		return
+		close(done)
+		return done
 	}
 
 	interval, err := time.ParseDuration(g.StatePersistInterval)
@@ -165,6 +168,7 @@ func (g *GSLB) StartStatePersistLoop(ctx context.Context) {
 
 	ticker := time.NewTicker(interval)
 	go func() {
+		defer close(done)
 		defer ticker.Stop()
 		for {
 			select {
@@ -181,4 +185,5 @@ func (g *GSLB) StartStatePersistLoop(ctx context.Context) {
 			}
 		}
 	}()
+	return done
 }

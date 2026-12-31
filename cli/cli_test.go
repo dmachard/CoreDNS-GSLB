@@ -246,3 +246,76 @@ func TestStatusCmd(t *testing.T) {
 	assert.Contains(t, buf.String(), "healthy")
 	assert.Contains(t, buf.String(), "1.2.3.4")
 }
+
+func TestExplainCmd(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/explain", r.URL.Path)
+		assert.Equal(t, "api.example.com.", r.URL.Query().Get("fqdn"))
+		assert.Equal(t, "192.0.2.5", r.URL.Query().Get("client_ip"))
+		assert.Equal(t, "A", r.URL.Query().Get("type"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"query": {"fqdn": "api.example.com.", "type": "A", "client_ip": "192.0.2.5"},
+			"match": {"zone": "example.com.", "record": "api.example.com.", "wildcard": false, "mode": "failover"},
+			"steps": ["failover: selected 1 healthy backend(s) with lowest priority 1"],
+			"backends": [{"address": "10.0.0.1", "enabled": true, "healthy": true, "priority": 1, "selected": true, "reason": "selected"}],
+			"fallback": {"triggered": false, "policy": "fail-open"},
+			"result": {"rcode": "NOERROR", "answers": ["10.0.0.1"], "ttl": 30, "ecs_scope": 0}
+		}`))
+	}))
+	defer ts.Close()
+
+	var stdout, stderr bytes.Buffer
+	code := runExplainCmd([]string{"api.example.com.", "--client-ip", "192.0.2.5", "--type", "A"}, ts.URL, Config{}, &stdout, &stderr)
+	assert.Equal(t, 0, code)
+	assert.Empty(t, stderr.String())
+	assert.Contains(t, stdout.String(), "api.example.com. (A) from 192.0.2.5")
+	assert.Contains(t, stdout.String(), "10.0.0.1")
+	assert.Contains(t, stdout.String(), "selected")
+
+	stdout.Reset()
+	code = runExplainCmd([]string{"api.example.com.", "--client-ip", "192.0.2.5", "--json"}, ts.URL, Config{}, &stdout, &stderr)
+	assert.Equal(t, 0, code)
+	assert.Contains(t, stdout.String(), `"rcode": "NOERROR"`)
+
+	stdout.Reset()
+	stderr.Reset()
+	code = runExplainCmd([]string{}, ts.URL, Config{}, &stdout, &stderr)
+	assert.Equal(t, 2, code)
+	assert.Contains(t, stderr.String(), "missing fqdn")
+}
+
+func TestEventsCmd(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/events", r.URL.Path)
+		assert.Equal(t, "api.example.com.", r.URL.Query().Get("record"))
+		assert.Equal(t, "1h", r.URL.Query().Get("since"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"count": 1,
+			"events": [
+				{
+					"timestamp": "2026-12-31T03:12:04Z",
+					"type": "health_change",
+					"record": "api.example.com.",
+					"backend": "10.0.0.1",
+					"from": "healthy",
+					"to": "unhealthy"
+				}
+			]
+		}`))
+	}))
+	defer ts.Close()
+
+	var stdout, stderr bytes.Buffer
+	code := runEventsCmd([]string{"--record", "api.example.com.", "--since", "1h", "--limit", "20"}, ts.URL, Config{}, &stdout, &stderr)
+	assert.Equal(t, 0, code)
+	assert.Empty(t, stderr.String())
+	assert.Contains(t, stdout.String(), "health_change")
+	assert.Contains(t, stdout.String(), "healthy -> unhealthy")
+
+	stdout.Reset()
+	code = runEventsCmd([]string{"--record", "api.example.com.", "--since", "1h", "--json"}, ts.URL, Config{}, &stdout, &stderr)
+	assert.Equal(t, 0, code)
+	assert.Contains(t, stdout.String(), `"count": 1`)
+}

@@ -193,6 +193,85 @@ paths:
           description: Method not allowed
         '500':
           description: Internal server error
+  /api/explain:
+    get:
+      summary: Simulate DNS routing in dry-run mode
+      description: >
+        Replays the routing decision for a given FQDN, record type, and client IP without mutating metrics or round-robin state. Optionally accepts an `at` timestamp (RFC3339 or relative duration like `-15m`) to rewind recorded state transitions.
+      security:
+        - basicAuth: []
+      parameters:
+        - in: query
+          name: fqdn
+          required: true
+          schema:
+            type: string
+          description: Record FQDN to explain
+        - in: query
+          name: client_ip
+          required: false
+          schema:
+            type: string
+          description: Client IP address to simulate (defaults to caller IP)
+        - in: query
+          name: type
+          required: false
+          schema:
+            type: string
+            default: A
+          description: DNS record type (A, AAAA, CNAME, SRV, HTTPS, SVCB)
+        - in: query
+          name: at
+          required: false
+          schema:
+            type: string
+          description: Historical timestamp (RFC3339 or relative duration like -15m)
+      responses:
+        '200':
+          description: Dry-run explanation result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExplainResult'
+        '400':
+          description: Invalid query parameter
+        '404':
+          description: Record not found
+  /api/events:
+    get:
+      summary: List recent state transition events
+      description: Returns recent backend health, enable/disable, and config reload transitions ordered newest-first.
+      security:
+        - basicAuth: []
+      parameters:
+        - in: query
+          name: record
+          required: false
+          schema:
+            type: string
+          description: Optional record FQDN filter
+        - in: query
+          name: since
+          required: false
+          schema:
+            type: string
+          description: Filter events since RFC3339 timestamp or duration (e.g. 1h)
+        - in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            default: 100
+          description: Maximum number of events to return
+      responses:
+        '200':
+          description: List of state transition events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventsResponse'
+        '400':
+          description: Invalid query parameter
 components:
   schemas:
     OverviewRecord:
@@ -221,6 +300,144 @@ components:
           type: string
           format: date-time
           description: Timestamp of the last healthcheck (RFC3339)
+    ExplainResult:
+      type: object
+      properties:
+        query:
+          type: object
+          properties:
+            fqdn:
+              type: string
+              example: webapp.example.org.
+            type:
+              type: string
+              example: A
+            client_ip:
+              type: string
+              example: 192.0.2.10
+            as_of:
+              type: string
+              format: date-time
+        match:
+          type: object
+          properties:
+            zone:
+              type: string
+              example: example.org.
+            record:
+              type: string
+              example: webapp.example.org.
+            wildcard:
+              type: boolean
+            mode:
+              type: string
+              example: geoip
+        geo:
+          type: object
+          properties:
+            custom_location:
+              type: string
+            continent:
+              type: string
+            country:
+              type: string
+            subdivision:
+              type: string
+            city:
+              type: string
+            asn:
+              type: string
+            latitude:
+              type: number
+            longitude:
+              type: number
+        steps:
+          type: array
+          items:
+            type: string
+        backends:
+          type: array
+          items:
+            type: object
+            properties:
+              address:
+                type: string
+              enabled:
+                type: boolean
+              healthy:
+                type: boolean
+              compatible:
+                type: boolean
+              priority:
+                type: integer
+              weight:
+                type: integer
+              location:
+                type: string
+              country:
+                type: string
+              selected:
+                type: boolean
+              reason:
+                type: string
+                example: selected
+        fallback:
+          type: object
+          properties:
+            triggered:
+              type: boolean
+            policy:
+              type: string
+              example: fail-open
+        result:
+          type: object
+          properties:
+            rcode:
+              type: string
+              example: NOERROR
+            answers:
+              type: array
+              items:
+                type: string
+              example: ["172.16.0.10"]
+            ttl:
+              type: integer
+              example: 30
+            ecs_scope:
+              type: integer
+              example: 24
+    StateEvent:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          example: "2026-12-31T03:12:04Z"
+        type:
+          type: string
+          example: health_change
+        record:
+          type: string
+          example: webapp.example.org.
+        backend:
+          type: string
+          example: 172.16.0.10
+        from:
+          type: string
+          example: healthy
+        to:
+          type: string
+          example: unhealthy
+    EventsResponse:
+      type: object
+      properties:
+        count:
+          type: integer
+          example: 1
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/StateEvent'
   securitySchemes:
     basicAuth:
       type: http

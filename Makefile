@@ -7,6 +7,8 @@ ifndef GOPATH
 	export GOPATH
 endif
 
+GOLANGCI_LINT := $(shell which golangci-lint 2>/dev/null || echo $(GOPATH)/bin/golangci-lint)
+
 
 SHELL := /bin/bash
 .SHELLFLAGS := -o pipefail -c
@@ -15,7 +17,7 @@ SHELL := /bin/bash
 
 # Runs linters.
 lint:
-	$(GOPATH)/bin/golangci-lint run --config=.golangci.yml ./...
+	$(GOLANGCI_LINT) run --config=.golangci.yml ./...
 
 test-integration: test-integ-standalone test-integ-cluster
 
@@ -52,7 +54,7 @@ stats:
 	echo "Total lines       : $$TOTAL_LINES"; \
 	echo "Comment lines     : $$COMMENT_LINES"; \
 	echo "Effective code lines: $$CODE_LINES"; \
-	echo "Lint rules enabled: $$($(GOPATH)/bin/golangci-lint linters --json | jq '.Enabled | length')"
+	echo "Lint rules enabled: $$($(GOLANGCI_LINT) linters --json | jq '.Enabled | length')"
 
 build:
 	docker build -t coredns-gslb:latest .

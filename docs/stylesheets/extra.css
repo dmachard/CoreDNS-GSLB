@@ -62,10 +62,10 @@
 .hero-card {
   background: linear-gradient(135deg, rgba(6, 182, 212, 0.06) 0%, rgba(99, 102, 241, 0.06) 100%);
   border: 1px solid rgba(6, 182, 212, 0.15);
-  border-radius: 16px;
-  padding: 1.75rem 2rem;
+  border-radius: 14px;
+  padding: 1.1rem 1.5rem;
   margin-top: -1.5rem;
-  margin-bottom: 2.5rem;
+  margin-bottom: 1.5rem;
   text-align: center;
   box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.1);
 }
@@ -76,29 +76,30 @@
 }
 
 .hero-title {
-  font-size: 2.8rem;
+  font-size: 2.2rem;
   font-weight: 800;
+  line-height: 1.15;
   background: linear-gradient(90deg, #06b6d4, #6366f1);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
-  margin-top: 0.5rem;
+  margin-top: 0;
   letter-spacing: -0.025em;
 }
 
 /* Custom cards for features grid */
 .grid-container {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 1.5rem;
-  margin-top: 2rem;
-  margin-bottom: 2rem;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+  margin-top: 1.25rem;
+  margin-bottom: 1.5rem;
 }
 
 .feature-box {
   background: rgba(0, 0, 0, 0.02);
   border: 1px solid rgba(0, 0, 0, 0.06);
-  border-radius: 12px;
-  padding: 1.75rem;
+  border-radius: 10px;
+  padding: 1.1rem 1.25rem;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.02);
 }
 
@@ -116,15 +117,15 @@
 
 .feature-box h3 {
   margin-top: 0 !important;
-  margin-bottom: 0.75rem !important;
+  margin-bottom: 0.4rem !important;
   color: var(--md-accent-fg-color) !important;
-  font-size: 1.25rem !important;
+  font-size: 1.05rem !important;
   font-weight: 700 !important;
 }
 
 .feature-box p {
-  font-size: 0.925rem;
-  line-height: 1.6;
+  font-size: 0.875rem;
+  line-height: 1.5;
   margin: 0;
   color: var(--md-typeset-color);
 }
@@ -193,8 +194,8 @@
 .grid-2-cols {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 1.5rem;
-  margin-bottom: 2.5rem;
+  gap: 1rem;
+  margin-bottom: 1.75rem;
 }
 
 @media screen and (min-width: 768px) {

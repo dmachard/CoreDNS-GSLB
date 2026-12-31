@@ -476,7 +476,10 @@ func (g *GSLB) pickAllAddresses(domain string, recordType uint16) ([]string, err
 	if record == nil {
 		return nil, fmt.Errorf("domain not found: %s", domain)
 	}
+	return g.pickAllAddressesForRecord(record, recordType)
+}
 
+func (g *GSLB) pickAllAddressesForRecord(record *Record, recordType uint16) ([]string, error) {
 	var ipAddresses []string
 	for _, backend := range record.Backends {
 		if backend.IsEnabled() {
@@ -488,7 +491,7 @@ func (g *GSLB) pickAllAddresses(domain string, recordType uint16) ([]string, err
 	}
 
 	if len(ipAddresses) == 0 {
-		return nil, fmt.Errorf("no backends exist for domain: %s", domain)
+		return nil, fmt.Errorf("no backends exist for domain: %s", record.Fqdn)
 	}
 
 	return ipAddresses, nil
@@ -499,22 +502,25 @@ func (g *GSLB) pickResponse(domain string, recordType uint16, clientIP net.IP) (
 	if record == nil {
 		return nil, fmt.Errorf("domain not found: %s", domain)
 	}
+	return g.pickResponseForRecord(domain, record, recordType, clientIP, nil)
+}
 
+func (g *GSLB) pickResponseForRecord(domain string, record *Record, recordType uint16, clientIP net.IP, explain *explainTrace) ([]string, error) {
 	switch record.Mode {
 	case "failover":
-		return g.pickBackendWithFailover(record, recordType)
+		return g.pickBackendWithFailover(record, recordType, explain)
 	case "roundrobin":
-		return g.pickBackendWithRoundRobin(domain, record, recordType)
+		return g.pickBackendWithRoundRobin(domain, record, recordType, explain)
 	case "random":
-		return g.pickBackendWithRandom(record, recordType)
+		return g.pickBackendWithRandom(record, recordType, explain)
 	case "geoip":
-		return g.pickBackendWithGeoIP(record, recordType, clientIP)
+		return g.pickBackendWithGeoIP(record, recordType, clientIP, explain)
 	case "geoip_affinity":
-		return g.pickBackendWithGeoIPAffinity(record, recordType, clientIP)
+		return g.pickBackendWithGeoIPAffinity(record, recordType, clientIP, explain)
 	case "weighted":
-		return g.pickBackendWithWeighted(record, recordType)
+		return g.pickBackendWithWeighted(record, recordType, explain)
 	case "ip-hash":
-		return g.pickBackendWithHash(record, recordType, clientIP)
+		return g.pickBackendWithHash(record, recordType, clientIP, explain)
 	default:
 		return nil, fmt.Errorf("unsupported mode: %s", record.Mode)
 	}
