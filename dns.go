@@ -3,6 +3,7 @@ package gslb
 import (
 	"context"
 	"fmt"
+	"math"
 	"net"
 	"sort"
 	"strings"
@@ -389,8 +390,8 @@ func (g *GSLB) handleSVCBRecord(ctx context.Context, w dns.ResponseWriter, r *dn
 	// 2. Port (map dynamically to the backend's configured/discovered port)
 	var svcPort uint16 = 0
 	for _, backend := range record.Backends {
-		if backend.GetPort() > 0 {
-			svcPort = uint16(backend.GetPort())
+		if p := backend.GetPort(); p > 0 && p <= math.MaxUint16 {
+			svcPort = uint16(p)
 			break
 		}
 	}
@@ -885,9 +886,9 @@ func (g *GSLB) handleSRVRecord(ctx context.Context, w dns.ResponseWriter, r *dns
 				Class:  dns.ClassINET,
 				Ttl:    uint32(record.RecordTTL),
 			},
-			Priority: uint16(priority),
-			Weight:   uint16(weight),
-			Port:     uint16(port),
+			Priority: clampUint16(priority),
+			Weight:   clampUint16(weight),
+			Port:     clampUint16(port),
 			Target:   dns.Fqdn(target),
 		}
 		response.Answer = append(response.Answer, srv)
@@ -905,4 +906,14 @@ func (g *GSLB) handleSRVRecord(ctx context.Context, w dns.ResponseWriter, r *dns
 	ObserveRecordResolutionDuration(domain, "success", time.Since(start).Seconds())
 	IncRecordResolutions(domain, "success")
 	return dns.RcodeSuccess, nil
+}
+
+func clampUint16(v int) uint16 {
+	if v < 0 {
+		return 0
+	}
+	if v > math.MaxUint16 {
+		return math.MaxUint16
+	}
+	return uint16(v)
 }

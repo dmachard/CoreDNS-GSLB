@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"net"
 	"strings"
 
@@ -165,7 +166,7 @@ func LoadZoneConfig(data []byte) (*ZoneConfig, error) {
 			if b.Address == "" {
 				b.Address = "127.0.0.1"
 			}
-			if b.Weight <= 0 {
+			if b.Weight == 0 {
 				b.Weight = 1
 			}
 			if b.Timeout == "" {
@@ -229,6 +230,19 @@ func (z *ZoneConfig) Validate(validLocations map[string]bool, globalProfiles map
 				errs = append(errs, fmt.Sprintf("duplicate backend address '%s' in record '%s'", backend.Address, fqdn))
 			}
 			seenAddresses[backend.Address] = true
+		}
+
+		// 1b. Validate backend priority, weight, and port bounds (uint16 for DNS SRV/SVCB)
+		for _, backend := range record.Backends {
+			if backend.Priority < 0 || backend.Priority > math.MaxUint16 {
+				errs = append(errs, fmt.Sprintf("invalid priority '%d' for backend '%s' in record '%s' (must be between 0 and %d)", backend.Priority, backend.Address, fqdn, math.MaxUint16))
+			}
+			if backend.Weight < 0 || backend.Weight > math.MaxUint16 {
+				errs = append(errs, fmt.Sprintf("invalid weight '%d' for backend '%s' in record '%s' (must be between 0 and %d)", backend.Weight, backend.Address, fqdn, math.MaxUint16))
+			}
+			if backend.Port < 0 || backend.Port > math.MaxUint16 {
+				errs = append(errs, fmt.Sprintf("invalid port '%d' for backend '%s' in record '%s' (must be between 0 and %d)", backend.Port, backend.Address, fqdn, math.MaxUint16))
+			}
 		}
 
 		// 2. Backends referencing location values not pinned in the custom location map.
