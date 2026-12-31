@@ -1550,3 +1550,53 @@ func TestServeDNS_SRV(t *testing.T) {
 	assert.Equal(t, uint16(5060), srvRecord.Port)
 	assert.Equal(t, "srv1.example.org.", srvRecord.Target)
 }
+
+func TestServeDNS_SRV_ClampsOutOfRangeValues(t *testing.T) {
+	backendNeg := &Backend{
+		Address:  "neg.example.org",
+		Port:     -1,
+		Priority: -1,
+		Weight:   1,
+		Enable:   true,
+		Alive:    true,
+	}
+	backendHigh := &Backend{
+		Address:  "high.example.org",
+		Port:     70000,
+		Priority: 70000,
+		Weight:   70000,
+		Enable:   true,
+		Alive:    true,
+	}
+
+	g := &GSLB{
+		Zones: map[string]string{"example.org.": "dummy.yml"},
+		Records: map[string]map[string]*Record{
+			"example.org.": {
+				"neg.example.org.":  {Fqdn: "neg.example.org.", Mode: "failover", Backends: []BackendInterface{backendNeg}, RecordTTL: 60},
+				"high.example.org.": {Fqdn: "high.example.org.", Mode: "failover", Backends: []BackendInterface{backendHigh}, RecordTTL: 60},
+			},
+		},
+	}
+
+	msgNeg := new(dns.Msg)
+	msgNeg.SetQuestion("neg.example.org.", dns.TypeSRV)
+	wNeg := &mockResponseWriter{msg: new(dns.Msg), ip: net.ParseIP("127.0.0.1")}
+	code, err := g.ServeDNS(context.Background(), wNeg, msgNeg)
+	assert.NoError(t, err)
+	assert.Equal(t, dns.RcodeSuccess, code)
+	srvNeg := wNeg.msg.Answer[0].(*dns.SRV)
+	assert.Equal(t, uint16(0), srvNeg.Priority)
+	assert.Equal(t, uint16(0), srvNeg.Port)
+
+	msgHigh := new(dns.Msg)
+	msgHigh.SetQuestion("high.example.org.", dns.TypeSRV)
+	wHigh := &mockResponseWriter{msg: new(dns.Msg), ip: net.ParseIP("127.0.0.1")}
+	code, err = g.ServeDNS(context.Background(), wHigh, msgHigh)
+	assert.NoError(t, err)
+	assert.Equal(t, dns.RcodeSuccess, code)
+	srvHigh := wHigh.msg.Answer[0].(*dns.SRV)
+	assert.Equal(t, uint16(65535), srvHigh.Priority)
+	assert.Equal(t, uint16(65535), srvHigh.Weight)
+	assert.Equal(t, uint16(65535), srvHigh.Port)
+}

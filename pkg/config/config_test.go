@@ -189,6 +189,38 @@ records:
 		assert.Len(t, errs, 0)
 		assert.Len(t, warns, 0)
 	})
+
+	t.Run("out-of-range priority, weight, and port rejected", func(t *testing.T) {
+		yamlData := `records:
+  test.example.com.:
+    backends:
+      - address: 1.2.3.4
+        priority: -1
+        weight: -5
+        port: -10
+      - address: 1.2.3.5
+        priority: 65536
+        weight: 70000
+        port: 65536
+      - address: 1.2.3.6
+        priority: 65535
+        weight: 65535
+        port: 65535
+`
+		cfg, err := LoadZoneConfig([]byte(yamlData))
+		assert.NoError(t, err)
+
+		errs, _ := cfg.Validate(nil, nil)
+		assert.Len(t, errs, 6)
+		joined := strings.Join(errs, "\n")
+		assert.Contains(t, joined, "invalid priority '-1'")
+		assert.Contains(t, joined, "invalid weight '-5'")
+		assert.Contains(t, joined, "invalid port '-10'")
+		assert.Contains(t, joined, "invalid priority '65536'")
+		assert.Contains(t, joined, "invalid weight '70000'")
+		assert.Contains(t, joined, "invalid port '65536'")
+		assert.NotContains(t, joined, "1.2.3.6")
+	})
 }
 
 func TestLoadZoneConfig_GlobalHealthcheck(t *testing.T) {
