@@ -22,7 +22,7 @@ If `use_edns_csubnet` is disabled, GSLB will always use the connection's remote 
 To ensure optimal caching efficiency on recursive resolvers and to prevent cache hazards or cache poisoning, CoreDNS-GSLB carefully manages the **Source Scope** returned in the ECS response.
 
 ### Geo-Routed Responses
-For record types that are processed by GSLB using geo-routing or IP-hashing modes (`geoip`, `geoip_affinity`, `hash`, `ip-hash`, `client-ip-hash`):
+For record types that are processed by GSLB using geo-routing or IP-hashing modes (`geoip`, `geoip_affinity`, `ip-hash`):
 
 * **Behavior**: GSLB echoes back the client's subnet mask as the **Source Scope** (e.g. `/24` for IPv4 or `/48` for IPv6).
 * **Result**: The recursive resolver caches this specific response only for clients belonging to that subnet. Clients in other subnets will trigger new queries to GSLB, ensuring they receive the best localized IP.

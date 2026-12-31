@@ -27,5 +27,8 @@ go.work.sum
 # MkDocs build directory
 site/
 
+# Built CLI binary
+/gslbctl
+
 # github context mode
 .github/context-mode/
