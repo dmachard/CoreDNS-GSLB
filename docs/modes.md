@@ -6,7 +6,7 @@ The GSLB plugin supports several backend selection modes, configurable per recor
 
 ### Failover
 
-- **Description:** Always returns the highest-priority healthy backend. If it becomes unhealthy, the next-highest is used.
+- **Description:** Always returns all healthy backends with the lowest numeric priority value. If they become unhealthy, the next priority group is used.
 - **Use case:** Classic active/passive or prioritized failover.
 - **Example:**
   ```yaml
@@ -228,8 +228,6 @@ The GSLB plugin supports several backend selection modes, configurable per recor
   - Only healthy and enabled backends are considered.
   - If a backend has no `weight` or a weight ≤ 0, it is treated as weight 1 by default.
   - The probability of selection is: `weight / sum(weights of all healthy backends)`.
-
-If no healthy backend matches the client's country or location, the plugin falls back to failover mode.
 
 ### IP-Hash
 

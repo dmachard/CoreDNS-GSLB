@@ -26,3 +26,6 @@ go.work.sum
 
 # MkDocs build directory
 site/
+
+# github context mode
+.github/context-mode/

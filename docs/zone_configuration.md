@@ -77,7 +77,7 @@ defaults:
 records:
   # Inherits owner: infra-team, record_ttl: 60
   service-a.example.org.:
-    mode: round-robin
+    mode: roundrobin
     backends:
       - address: "192.168.10.5"
 
@@ -102,7 +102,7 @@ The `records` block contains the mapping of fully-qualified domain names (FQDNs)
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `mode` | string | `"failover"` | The selection mode/algorithm: `failover`, `round-robin`, `weighted`, `random`, `geoip`, `ip-hash`. |
+| `mode` | string | `"failover"` | The selection mode/algorithm: `failover`, `roundrobin`, `weighted`, `random`, `geoip`, `geoip_affinity`, `ip-hash`. |
 | `backends` | list of backends | `[]` | List of backend endpoints participating in this record (see [Backend Parameters](#backend-parameters)). |
 | `fallback_policy` | object | *None* | Configuration determining behavior when all backends are offline (see [Fallback Policy](#fallback-policy)). |
 | `discovery` | object | *None* | External service discovery configuration (see [Backend Discovery](discovery.md)). |
@@ -123,9 +123,9 @@ When all backends for a record are determined to be unhealthy or disabled, the G
 ```yaml
 records:
   app.example.org.:
-    mode: round-robin
+    mode: roundrobin
     fallback_policy:
-      mode: fallback_ips # can be: fallback_ips, fallback_cname, rcode
+      mode: fail-specific # can be: fail-open, fail-closed, fail-specific
       fallback_ips:
         - "192.0.2.1"
       fallback_cname: "status.example.org."
@@ -134,10 +134,10 @@ records:
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `mode` | string | `"rcode"` | Determines the fallback mechanism. Must be one of:<br>• `fallback_ips`: Returns a static list of IP addresses.<br>• `fallback_cname`: Redirects to a fallback canonical name (CNAME).<br>• `rcode`: Returns a specific DNS response code. |
-| `fallback_ips` | list of strings | `[]` | The list of IPv4/IPv6 addresses returned when `mode` is `fallback_ips`. |
-| `fallback_cname` | string | `""` | The target FQDN returned when `mode` is `fallback_cname`. |
-| `rcode` | string | `"SERVFAIL"` | The DNS response code returned when `mode` is `rcode` (e.g. `SERVFAIL`, `NXDOMAIN`, `REFUSED`). |
+| `mode` | string | `"fail-open"` | Determines the fallback mechanism. Must be one of:<br>• `fail-open`: Returns all enabled backends even if unhealthy.<br>• `fail-closed`: Returns a specific DNS response code.<br>• `fail-specific`: Returns static `fallback_ips` or a `fallback_cname`. |
+| `fallback_ips` | list of strings | `[]` | The list of IPv4/IPv6 addresses returned when `mode` is `fail-specific`. |
+| `fallback_cname` | string | `""` | The target FQDN returned when `mode` is `fail-specific`. |
+| `rcode` | string | `"SERVFAIL"` | The DNS response code returned when `mode` is `fail-closed` (e.g. `SERVFAIL`, `NXDOMAIN`, `REFUSED`, `NOERROR`). |
 
 ---
 
@@ -227,7 +227,7 @@ healthcheck_profiles:
 records:
   # 1. Round-Robin Load Balanced Web Service
   www.example.org.:
-    mode: round-robin
+    mode: roundrobin
     backends:
       - address: "192.0.2.10"
         port: 8080
@@ -240,7 +240,7 @@ records:
   api.example.org.:
     mode: geoip
     fallback_policy:
-      mode: fallback_ips
+      mode: fail-specific
       fallback_ips:
         - "198.51.100.1"
     backends:
