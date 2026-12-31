@@ -681,6 +681,71 @@ records:
 	assert.Equal(t, 1, secondBackendAfterReload.GetPriority(), "Second backend priority should be CHANGED to 1")
 }
 
+func TestIsWatchedFileEvent(t *testing.T) {
+	assert.True(t, isWatchedFileEvent("/etc/coredns/db.example.com.yml", "db.example.com.yml"))
+	assert.True(t, isWatchedFileEvent("/etc/coredns/..data", "db.example.com.yml"))
+	assert.False(t, isWatchedFileEvent("/etc/coredns/..data_tmp", "db.example.com.yml"))
+	assert.False(t, isWatchedFileEvent("/etc/coredns/other.yml", "db.example.com.yml"))
+}
+
+func TestConfigWatcherDetectsK8sConfigMapSwap(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	// Simulate Kubernetes ConfigMap layout:
+	//   <tmpDir>/..v1/test_config.yml
+	//   <tmpDir>/..data -> ..v1
+	//   <tmpDir>/test_config.yml -> ..data/test_config.yml
+	v1Dir := filepath.Join(tmpDir, "..v1")
+	assert.NoError(t, os.Mkdir(v1Dir, 0755))
+
+	initialConfig := `records:
+  app.test.example.com.:
+    mode: failover
+    backends:
+      - address: 192.168.1.1
+        priority: 1
+`
+	assert.NoError(t, os.WriteFile(filepath.Join(v1Dir, "test_config.yml"), []byte(initialConfig), 0644))
+	dataLink := filepath.Join(tmpDir, "..data")
+	assert.NoError(t, os.Symlink("..v1", dataLink))
+	testConfigPath := filepath.Join(tmpDir, "test_config.yml")
+	assert.NoError(t, os.Symlink(filepath.Join("..data", "test_config.yml"), testConfigPath))
+
+	g := &GSLB{
+		Zones:   map[string]string{"test.example.com.": testConfigPath},
+		Records: make(map[string]map[string]*Record),
+	}
+	assert.NoError(t, loadConfigFile(g, testConfigPath, "test.example.com."))
+	assert.Equal(t, 1, g.Records["test.example.com."]["app.test.example.com."].Backends[0].GetPriority())
+
+	go func() {
+		_ = startConfigWatcher(g, testConfigPath)
+	}()
+	time.Sleep(300 * time.Millisecond)
+
+	// Simulate kubelet atomic ConfigMap update: create ..v2, create ..data_tmp -> ..v2, rename ..data_tmp -> ..data
+	v2Dir := filepath.Join(tmpDir, "..v2")
+	assert.NoError(t, os.Mkdir(v2Dir, 0755))
+	updatedConfig := `records:
+  app.test.example.com.:
+    mode: failover
+    backends:
+      - address: 192.168.1.1
+        priority: 99
+`
+	assert.NoError(t, os.WriteFile(filepath.Join(v2Dir, "test_config.yml"), []byte(updatedConfig), 0644))
+	tmpLink := filepath.Join(tmpDir, "..data_tmp")
+	assert.NoError(t, os.Symlink("..v2", tmpLink))
+	assert.NoError(t, os.Rename(tmpLink, dataLink))
+
+	time.Sleep(1000 * time.Millisecond)
+
+	g.Mutex.RLock()
+	prio := g.Records["test.example.com."]["app.test.example.com."].Backends[0].GetPriority()
+	g.Mutex.RUnlock()
+	assert.Equal(t, 99, prio, "Config should reload after K8s ..data atomic symlink swap")
+}
+
 func TestCustomLocationMapWatcherDetectsChanges(t *testing.T) {
 	// Create a temporary directory and file
 	tmpDir := t.TempDir()

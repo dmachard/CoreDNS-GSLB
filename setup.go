@@ -399,6 +399,13 @@ func setup(c *caddy.Controller) error {
 	return nil
 }
 
+// isWatchedFileEvent reports whether an fsnotify event targets filename or the
+// Kubernetes ConfigMap/Secret atomic symlink ("..data").
+func isWatchedFileEvent(eventName, filename string) bool {
+	base := filepath.Base(eventName)
+	return base == filename || base == "..data"
+}
+
 // StartConfigWatcher starts watching the configuration file for changes
 func startConfigWatcher(g *GSLB, filePath string) error {
 	log.Debugf("Starting config watcher for %s", filePath)
@@ -426,8 +433,8 @@ func startConfigWatcher(g *GSLB, filePath string) error {
 	for {
 		select {
 		case event := <-watcher.Events:
-			// Only process events for our target file
-			if filepath.Base(event.Name) != filename {
+			// Only process events for our target file (or K8s ConfigMap ..data symlink)
+			if !isWatchedFileEvent(event.Name, filename) {
 				continue
 			}
 
@@ -513,8 +520,8 @@ func watchCustomLocationMap(g *GSLB, locationMapPath string) {
 	for {
 		select {
 		case event := <-watcher.Events:
-			// Only process events for our target file
-			if filepath.Base(event.Name) != filename {
+			// Only process events for our target file (or K8s ConfigMap ..data symlink)
+			if !isWatchedFileEvent(event.Name, filename) {
 				continue
 			}
 
@@ -566,8 +573,8 @@ func watchHealthcheckProfiles(g *GSLB, profilesPath string) {
 	for {
 		select {
 		case event := <-watcher.Events:
-			// Only process events for our target file
-			if filepath.Base(event.Name) != filename {
+			// Only process events for our target file (or K8s ConfigMap ..data symlink)
+			if !isWatchedFileEvent(event.Name, filename) {
 				continue
 			}
 
