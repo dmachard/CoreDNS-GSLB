@@ -66,3 +66,22 @@ The dashboard is available in `dashboards/gslb-observability.json`
   ```
 
 These queries ensure that Grafana panels always display 0 when everything is healthy, instead of showing nothing.
+
+## Readiness Probe
+
+`gslb` implements CoreDNS's native `ready.Readiness` interface. Enable the built-in `ready` plugin in your Corefile to expose `http://localhost:8181/ready` (no authentication required):
+
+```corefile
+. {
+    ready :8181
+    gslb {
+        ...
+    }
+}
+```
+
+`/ready` returns `503 Service Unavailable` until all zones are loaded and either:
+- fresh state was restored from `state.json` (`state_persist_enable true`), or
+- every initial record has completed its first healthcheck cycle.
+
+Useful for Kubernetes readiness probes and Anycast BGP Route Health Injection (RHI) to avoid routing traffic on cold start.
