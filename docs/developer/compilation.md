@@ -28,6 +28,7 @@ Add the plugin dependency, then run code generation and compile CoreDNS:
 ```bash
 go get github.com/dmachard/coredns-gslb
 go generate
+go mod tidy
 make
 ```
 
