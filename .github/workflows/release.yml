@@ -44,6 +44,7 @@ jobs:
           go mod edit -replace github.com/dmachard/coredns-gslb=../coredns-gslb
           go get github.com/dmachard/coredns-gslb
           go generate
+          go mod tidy
           make -f Makefile.release release -e LINUX_ARCH="amd64 arm64" VERSION=${{ github.ref_name }}
 
       - name: Build CLI binaries

@@ -16,6 +16,7 @@ RUN mkdir -p /coredns && \
     go mod edit -replace github.com/dmachard/coredns-gslb=/go/src/gslb && \
     go get github.com/dmachard/coredns-gslb && \
     go generate && \
+    go mod tidy && \
     CGO_ENABLED=0 go build -ldflags "-X github.com/dmachard/coredns-gslb.Version=$GSLB_VERSION" -o /coredns/coredns .
 
 # Build the CLI gslbctl
